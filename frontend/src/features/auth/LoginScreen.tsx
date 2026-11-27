@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,7 +18,7 @@ import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 
 type LoginScreenProps = {
-  onLogin?: (email: string, password: string) => void;
+  onLogin?: (email: string, password: string) => Promise<void> | void;
   onDemo?: () => void;
   onRegister?: () => void;
   onForgotPassword?: (email?: string) => void;
@@ -44,34 +47,37 @@ export function LoginScreen({
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 500,
-        useNativeDriver: true,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(slideAnim, {
         toValue: 0,
         duration: 500,
-        useNativeDriver: true,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(cardFadeAnim, {
         toValue: 1,
         duration: 500,
         delay: 150,
-        useNativeDriver: true,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(cardSlideAnim, {
         toValue: 0,
         duration: 500,
         delay: 150,
-        useNativeDriver: true,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]).start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSignIn = () => {
-    if (!email.trim() || !password.trim()) return;
+  const handleSignIn = async () => {
+    if (!email.trim() || !password.trim() || loading) return;
     setLoading(true);
-    onLogin?.(email.trim(), password);
-    setLoading(false);
+    try {
+      await onLogin?.(email.trim(), password);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
