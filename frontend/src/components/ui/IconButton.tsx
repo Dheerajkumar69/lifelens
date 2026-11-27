@@ -8,24 +8,24 @@ import React from 'react';
 import { Pressable, StyleProp, StyleSheet, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors }  from '@/src/theme/colors';
-import { radius }  from '@/src/theme/radius';
+import { colors } from '@/src/theme/colors';
+import { radius } from '@/src/theme/radius';
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 
 type IconButtonProps = {
-  icon:      IoniconsName;
-  size?:     number;
-  color?:    string;
-  onPress?:  () => void;
-  style?:    StyleProp<ViewStyle>;
+  icon: IoniconsName;
+  size?: number;
+  color?: string;
+  onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 };
 
 export function IconButton({
   icon,
-  size   = 22,
-  color  = colors.textSecondary,
+  size = 22,
+  color = colors.textSecondary,
   onPress,
   style,
   accessibilityLabel,
@@ -35,11 +35,7 @@ export function IconButton({
       onPress={onPress}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.button,
-        pressed && styles.pressed,
-        style,
-      ]}
+      style={({ pressed }) => [styles.button, pressed && styles.pressed, style]}
       hitSlop={8}
     >
       <Ionicons name={icon} size={size} color={color} />

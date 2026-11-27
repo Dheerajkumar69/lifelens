@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -7,12 +7,19 @@ import {
   Pressable,
   ScrollView,
   ActivityIndicator,
+  TextInput,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import { experimentsApi } from '@/src/services/api';
+import {
+  extractTemplateCategories,
+  filterExperimentTemplates,
+  formatMetricLabel,
+} from '@/src/utils/experimentTemplates';
 import type {
   Experiment,
   ExperimentTemplate,
@@ -40,6 +47,15 @@ export function ExperimentHubModal({
   const [historyList, setHistoryList] = useState<Experiment[]>([]);
   const [templates, setTemplates] = useState<ExperimentTemplate[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [previewTemplate, setPreviewTemplate] = useState<ExperimentTemplate | null>(null);
+
+  const templateCategories = useMemo(() => extractTemplateCategories(templates), [templates]);
+  const filteredTemplates = useMemo(
+    () => filterExperimentTemplates(templates, searchQuery, selectedCategory),
+    [templates, searchQuery, selectedCategory]
+  );
 
   const loadData = useCallback(async () => {
     try {
@@ -147,7 +163,8 @@ export function ExperimentHubModal({
                       <Ionicons name="flask-outline" size={40} color={colors.textMuted} />
                       <Text style={styles.emptyTitle}>No Active Experiments</Text>
                       <Text style={styles.emptySub}>
-                        Pick a scientific template or create a custom experiment to test a hypothesis.
+                        Pick a scientific template or create a custom experiment to test a
+                        hypothesis.
                       </Text>
                       <Pressable
                         style={styles.createActionBtn}
@@ -204,31 +221,137 @@ export function ExperimentHubModal({
               {/* TAB 2: TEMPLATES */}
               {tab === 'templates' && (
                 <View style={styles.templateList}>
-                  {templates.map((tpl) => (
-                    <View key={tpl.id} style={styles.templateListItem}>
-                      <View style={styles.templateHeader}>
-                        <View style={styles.tplCategoryPill}>
-                          <Text style={styles.tplCategoryText}>{tpl.category}</Text>
-                        </View>
-                        <Text style={styles.tplDuration}>{tpl.duration_days} Days</Text>
-                      </View>
-                      <Text style={styles.tplTitle}>{tpl.title}</Text>
-                      <Text style={styles.tplRule}>
-                        <Text style={{ fontWeight: '700' }}>Rule: </Text>
-                        {tpl.intervention_rule}
-                      </Text>
-                      <Text style={styles.tplRationale}>{tpl.scientific_rationale}</Text>
+                  {/* Search Bar */}
+                  <View style={styles.searchRow}>
+                    <Ionicons name="search" size={16} color={colors.textMuted} />
+                    <TextInput
+                      style={styles.searchInput}
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                      placeholder="Search templates, metrics, habits..."
+                      placeholderTextColor={colors.textMuted}
+                      accessibilityLabel="Search experiment templates"
+                    />
+                    {searchQuery.length > 0 ? (
                       <Pressable
-                        style={styles.tplStartBtn}
-                        onPress={() => handleStartTemplate(tpl)}
+                        onPress={() => setSearchQuery('')}
+                        accessibilityLabel="Clear search"
                         accessibilityRole="button"
-                        accessibilityLabel={`Start challenge ${tpl.title}`}
                       >
-                        <Ionicons name="play" size={14} color="#FFFFFF" />
-                        <Text style={styles.tplStartBtnText}>Start This 7-Day Challenge</Text>
+                        <Ionicons name="close-circle" size={16} color={colors.textMuted} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {/* Category Filter Pills */}
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.categoryFilterRow}
+                  >
+                    {templateCategories.map((cat) => {
+                      const active = cat === selectedCategory;
+                      return (
+                        <Pressable
+                          key={cat}
+                          onPress={() => setSelectedCategory(cat)}
+                          style={[styles.filterPill, active && styles.filterPillActive]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                        >
+                          <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                            {cat}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  {filteredTemplates.length === 0 ? (
+                    <View style={styles.emptyState}>
+                      <Ionicons name="search-outline" size={34} color={colors.textMuted} />
+                      <Text style={styles.emptyTitle}>No Matching Templates</Text>
+                      <Text style={styles.emptySub}>
+                        Try clearing your search or selecting another category.
+                      </Text>
+                      <Pressable
+                        style={styles.createActionBtn}
+                        onPress={() => {
+                          setSearchQuery('');
+                          setSelectedCategory('All');
+                        }}
+                      >
+                        <Text style={styles.createActionText}>Reset Filters</Text>
                       </Pressable>
                     </View>
-                  ))}
+                  ) : (
+                    filteredTemplates.map((tpl) => {
+                      const difficulty = tpl.difficulty || 'Moderate';
+                      const timeCommitment = tpl.estimated_time_commitment || '15 min / day';
+                      return (
+                        <View key={tpl.id} style={styles.templateListItem}>
+                          <View style={styles.templateHeader}>
+                            <View style={styles.tplBadgesLeft}>
+                              <View style={styles.tplCategoryPill}>
+                                <Text style={styles.tplCategoryText}>{tpl.category}</Text>
+                              </View>
+                              <View
+                                style={[
+                                  styles.difficultyPill,
+                                  difficulty === 'Easy' && styles.difficultyEasy,
+                                  difficulty === 'Challenging' && styles.difficultyHard,
+                                ]}
+                              >
+                                <Text style={styles.difficultyText}>{difficulty}</Text>
+                              </View>
+                            </View>
+                            <Text style={styles.tplDuration}>{tpl.duration_days} Days</Text>
+                          </View>
+
+                          <Text style={styles.tplTitle}>{tpl.title}</Text>
+
+                          <View style={styles.tplMetaRow}>
+                            <Ionicons name="time-outline" size={13} color={colors.secondaryText} />
+                            <Text style={styles.tplMetaText}>{timeCommitment}</Text>
+                            <Text style={styles.tplMetaDot}>·</Text>
+                            <Ionicons name="analytics-outline" size={13} color={colors.secondaryText} />
+                            <Text style={styles.tplMetaText}>
+                              {formatMetricLabel(tpl.target_metric)}
+                            </Text>
+                          </View>
+
+                          <Text style={styles.tplRule}>
+                            <Text style={{ fontWeight: '700' }}>Rule: </Text>
+                            {tpl.intervention_rule}
+                          </Text>
+                          <Text style={styles.tplRationale}>{tpl.scientific_rationale}</Text>
+
+                          <View style={styles.tplActionsRow}>
+                            <Pressable
+                              style={styles.tplPreviewBtn}
+                              onPress={() => setPreviewTemplate(tpl)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Preview ${tpl.title}`}
+                            >
+                              <Ionicons name="eye-outline" size={14} color={colors.darkButton} />
+                              <Text style={styles.tplPreviewBtnText}>Preview</Text>
+                            </Pressable>
+                            <Pressable
+                              style={[styles.tplStartBtn, { flex: 1, marginTop: 0 }]}
+                              onPress={() => handleStartTemplate(tpl)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Start challenge ${tpl.title}`}
+                            >
+                              <Ionicons name="play" size={14} color="#FFFFFF" />
+                              <Text style={styles.tplStartBtnText}>
+                                Start {tpl.duration_days}-Day Challenge
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      );
+                    })
+                  )}
                 </View>
               )}
 
@@ -240,7 +363,8 @@ export function ExperimentHubModal({
                       <Ionicons name="time-outline" size={38} color={colors.textMuted} />
                       <Text style={styles.emptyTitle}>No Completed Experiments Yet</Text>
                       <Text style={styles.emptySub}>
-                        Once an experiment concludes, your statistical deltas, verdicts, and reflections are preserved here.
+                        Once an experiment concludes, your statistical deltas, verdicts, and
+                        reflections are preserved here.
                       </Text>
                     </View>
                   ) : (
@@ -269,7 +393,12 @@ export function ExperimentHubModal({
                         )}
                         <View style={styles.historyFooter}>
                           <Text style={styles.historyDelta}>
-                            Delta: {exp.outcome_delta !== null ? (exp.outcome_delta > 0 ? `+${exp.outcome_delta.toFixed(1)}` : exp.outcome_delta.toFixed(1)) : '—'}
+                            Delta:{' '}
+                            {exp.outcome_delta !== null
+                              ? exp.outcome_delta > 0
+                                ? `+${exp.outcome_delta.toFixed(1)}`
+                                : exp.outcome_delta.toFixed(1)
+                              : '—'}
                             {exp.outcome_delta_pct !== null ? ` (${exp.outcome_delta_pct}%)` : ''}
                           </Text>
                           {exp.adopted_as_habit && (
@@ -303,6 +432,144 @@ export function ExperimentHubModal({
           </View>
         </View>
       </View>
+
+      {/* Template Preview Sheet */}
+      <Modal
+        visible={previewTemplate !== null}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setPreviewTemplate(null)}
+      >
+        <View style={styles.overlay}>
+          <View style={styles.previewSheet}>
+            {previewTemplate ? (
+              <>
+                <View style={styles.previewHeader}>
+                  <View style={styles.tplBadgesLeft}>
+                    <View style={styles.tplCategoryPill}>
+                      <Text style={styles.tplCategoryText}>{previewTemplate.category}</Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.difficultyPill,
+                        (previewTemplate.difficulty || 'Moderate') === 'Easy' && styles.difficultyEasy,
+                        (previewTemplate.difficulty || 'Moderate') === 'Challenging' &&
+                          styles.difficultyHard,
+                      ]}
+                    >
+                      <Text style={styles.difficultyText}>
+                        {previewTemplate.difficulty || 'Moderate'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    onPress={() => setPreviewTemplate(null)}
+                    style={styles.closeBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close preview"
+                  >
+                    <Ionicons name="close" size={18} color={colors.textSecondary} />
+                  </Pressable>
+                </View>
+
+                <ScrollView
+                  style={styles.previewBody}
+                  contentContainerStyle={styles.previewBodyContent}
+                  showsVerticalScrollIndicator={false}
+                >
+                  <Text style={styles.previewTitle}>{previewTemplate.title}</Text>
+
+                  <View style={styles.previewStatsRow}>
+                    <View style={styles.previewStatBox}>
+                      <Text style={styles.previewStatLabel}>DURATION</Text>
+                      <Text style={styles.previewStatVal}>{previewTemplate.duration_days} Days</Text>
+                    </View>
+                    <View style={styles.previewStatBox}>
+                      <Text style={styles.previewStatLabel}>COMMITMENT</Text>
+                      <Text style={styles.previewStatVal}>
+                        {previewTemplate.estimated_time_commitment || '15 min / day'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.previewSection}>
+                    <Text style={styles.previewSectionTitle}>WHAT THIS EXPERIMENT TRACKS</Text>
+                    <Text style={styles.previewSectionText}>
+                      {previewTemplate.what_it_tracks ||
+                        `Tracks ${formatMetricLabel(previewTemplate.target_metric)} (${
+                          previewTemplate.desired_direction === 'INCREASE'
+                            ? 'target: Increase ↑'
+                            : 'target: Decrease ↓'
+                        }) against your 14-day baseline, plus daily adherence check-ins.`}
+                    </Text>
+                    <View style={styles.metricTagRow}>
+                      <View style={styles.metricTag}>
+                        <Ionicons name="pulse-outline" size={13} color="#1D4ED8" />
+                        <Text style={styles.metricTagText}>
+                          {formatMetricLabel(previewTemplate.target_metric)}
+                        </Text>
+                      </View>
+                      <View style={styles.metricTag}>
+                        <Ionicons
+                          name={
+                            previewTemplate.desired_direction === 'INCREASE'
+                              ? 'trending-up'
+                              : 'trending-down'
+                          }
+                          size={13}
+                          color="#15803D"
+                        />
+                        <Text style={styles.metricTagText}>
+                          Goal: {previewTemplate.desired_direction === 'INCREASE' ? 'Increase' : 'Decrease'}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <View style={styles.previewSection}>
+                    <Text style={styles.previewSectionTitle}>INTERVENTION RULE</Text>
+                    <Text style={styles.previewSectionText}>{previewTemplate.intervention_rule}</Text>
+                  </View>
+
+                  <View style={styles.previewSection}>
+                    <Text style={styles.previewSectionTitle}>HYPOTHESIS</Text>
+                    <Text style={styles.previewSectionText}>{previewTemplate.hypothesis}</Text>
+                  </View>
+
+                  <View style={styles.previewSection}>
+                    <Text style={styles.previewSectionTitle}>SCIENTIFIC RATIONALE</Text>
+                    <Text style={[styles.previewSectionText, { fontStyle: 'italic' }]}>
+                      {previewTemplate.scientific_rationale}
+                    </Text>
+                  </View>
+                </ScrollView>
+
+                <View style={styles.previewFooter}>
+                  <Pressable
+                    style={styles.previewBackBtn}
+                    onPress={() => setPreviewTemplate(null)}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.previewBackText}>Back</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.newExpBtn, { flex: 1 }]}
+                    onPress={() => {
+                      const tpl = previewTemplate;
+                      setPreviewTemplate(null);
+                      handleStartTemplate(tpl);
+                    }}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="play" size={16} color="#FFFFFF" />
+                    <Text style={styles.newExpBtnText}>Launch Experiment</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 }
@@ -620,5 +887,224 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.secondary,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: Platform.OS === 'ios' ? spacing.sm : 4,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: colors.primaryText,
+    paddingVertical: 4,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
+  },
+  categoryFilterRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    paddingVertical: 2,
+  },
+  filterPill: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: colors.secondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  filterPillActive: {
+    backgroundColor: colors.darkButton,
+    borderColor: colors.darkButton,
+  },
+  filterPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.secondaryText,
+  },
+  filterPillTextActive: {
+    color: '#FFFFFF',
+  },
+  tplBadgesLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  difficultyPill: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+  },
+  difficultyEasy: {
+    backgroundColor: '#DCFCE7',
+  },
+  difficultyHard: {
+    backgroundColor: '#FEE2E2',
+  },
+  difficultyText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primaryText,
+  },
+  tplMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexWrap: 'wrap',
+  },
+  tplMetaText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.secondaryText,
+  },
+  tplMetaDot: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginHorizontal: 2,
+  },
+  tplActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  tplPreviewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.full,
+  },
+  tplPreviewBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.darkButton,
+  },
+  previewSheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    maxHeight: '88%',
+    paddingTop: spacing.lg,
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  previewBody: {
+    maxHeight: 460,
+  },
+  previewBodyContent: {
+    padding: spacing.xl,
+    gap: spacing.md,
+  },
+  previewTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: colors.primaryText,
+  },
+  previewStatsRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  previewStatBox: {
+    flex: 1,
+    backgroundColor: colors.secondary,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  previewStatLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textMuted,
+    letterSpacing: 0.6,
+    marginBottom: 2,
+  },
+  previewStatVal: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primaryText,
+  },
+  previewSection: {
+    backgroundColor: colors.secondary,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 6,
+  },
+  previewSectionTitle: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textMuted,
+    letterSpacing: 0.6,
+  },
+  previewSectionText: {
+    fontSize: 13,
+    color: colors.primaryText,
+    lineHeight: 19,
+  },
+  metricTagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginTop: 4,
+  },
+  metricTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  metricTagText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primaryText,
+  },
+  previewFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.xl,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  previewBackBtn: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: radius.full,
+    backgroundColor: colors.secondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  previewBackText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primaryText,
   },
 });

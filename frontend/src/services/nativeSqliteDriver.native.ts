@@ -40,4 +40,3 @@ export async function getNativeSQLiteDb(): Promise<unknown> {
   }
   return null;
 }
-

@@ -115,7 +115,9 @@ class VoiceService {
 
     const hasPermission = await this.requestPermissions();
     if (!hasPermission) {
-      this.listeners.onError?.('Microphone permission was denied. Please enable microphone access in settings.');
+      this.listeners.onError?.(
+        'Microphone permission was denied. Please enable microphone access in settings.'
+      );
       this.setState('ERROR');
       return false;
     }
@@ -186,7 +188,9 @@ class VoiceService {
       this.webAudioChunks = [];
 
       // Set up Web Audio Analyser for volume metering
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.webAudioContext = new AudioCtx();
         const source = this.webAudioContext.createMediaStreamSource(stream);
@@ -320,7 +324,9 @@ class VoiceService {
     }
 
     if (this.webAudioChunks.length === 0) {
-      this.listeners.onError?.('No audio was captured. Check microphone permissions and try again.');
+      this.listeners.onError?.(
+        'No audio was captured. Check microphone permissions and try again.'
+      );
       this.setState('IDLE');
       return null;
     }
@@ -433,7 +439,11 @@ class VoiceService {
     this.setState('SPEAKING');
     const soundUri = `data:${mimeType};base64,${base64Data}`;
 
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.Audio === 'function') {
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      typeof window.Audio === 'function'
+    ) {
       try {
         const audio = new window.Audio(soundUri);
         this.webPlaybackAudio = audio;
@@ -463,10 +473,7 @@ class VoiceService {
     }
 
     try {
-      const { sound } = await expoAudio.Sound.createAsync(
-        { uri: soundUri },
-        { shouldPlay: true }
-      );
+      const { sound } = await expoAudio.Sound.createAsync({ uri: soundUri }, { shouldPlay: true });
       this.playbackSound = sound;
 
       sound.setOnPlaybackStatusUpdate((status: { isLoaded?: boolean; didJustFinish?: boolean }) => {
@@ -506,4 +513,3 @@ class VoiceService {
 }
 
 export const voiceService = new VoiceService();
-

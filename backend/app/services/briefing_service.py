@@ -175,18 +175,24 @@ class BriefingService:
 
         # 3. Resolve user identity and dynamic financial metrics
         user_name = "LifeLens Member"
+        monthly_budget = 35000.0
+        currency = "INR"
         if User is not None and select is not None and db is not None:
             try:
                 u_res = await db.execute(select(User).where(User.id == uid))
                 u_obj = u_res.scalar_one_or_none()
-                if u_obj and u_obj.full_name:
-                    user_name = u_obj.full_name.split()[0]
+                if u_obj:
+                    if u_obj.full_name:
+                        user_name = u_obj.full_name.split()[0]
+                    if getattr(u_obj, "monthly_budget", None):
+                        monthly_budget = float(u_obj.monthly_budget)
+                    if getattr(u_obj, "currency", None):
+                        currency = str(u_obj.currency).upper()
             except Exception:
                 pass
 
         current_spend = 0.0
         current_discretionary_spend = 0.0
-        monthly_budget = 35000.0
 
         if FinancialTransaction is not None and select is not None and db is not None:
             try:
@@ -232,6 +238,7 @@ class BriefingService:
             energy_level=energy_level,
             steps_yesterday=steps_yesterday,
             as_of_date=ref_date,
+            currency=currency,
         )
 
         # 5. Synthesize morning briefing
@@ -484,6 +491,18 @@ class BriefingService:
         current_spend = 0.0
         current_discretionary = 0.0
         budget = 35000.0
+        currency = "INR"
+        if User is not None and select is not None and db is not None:
+            try:
+                u_res = await db.execute(select(User).where(User.id == uid))
+                u_obj = u_res.scalar_one_or_none()
+                if u_obj:
+                    if getattr(u_obj, "monthly_budget", None):
+                        budget = float(u_obj.monthly_budget)
+                    if getattr(u_obj, "currency", None):
+                        currency = str(u_obj.currency).upper()
+            except Exception:
+                pass
         recent_bedtimes: List[Optional[str]] = []
         entries = []
 
@@ -571,6 +590,7 @@ class BriefingService:
             consecutive_inactive_days=consecutive_inactive,
             scheduled_deep_work_hours=scheduled_deep_work,
             as_of_date=ref_date,
+            currency=currency,
         )
 
     @staticmethod

@@ -24,11 +24,15 @@ interface DayItem {
 export interface WeeklyDateSelectorProps {
   selectedDate?: string;
   onSelectDate?: (dateStr: string) => void;
+  daysTracked?: number;
+  loggedDates?: string[];
 }
 
 export default function WeeklyDateSelector({
   selectedDate,
   onSelectDate,
+  daysTracked,
+  loggedDates,
 }: WeeklyDateSelectorProps) {
   const days: DayItem[] = useMemo(() => {
     const list: DayItem[] = [];
@@ -68,6 +72,9 @@ export default function WeeklyDateSelector({
     onSelectDate?.(dateStr);
   };
 
+  const loggedSet = useMemo(() => new Set(loggedDates ?? []), [loggedDates]);
+  const isEmpty = daysTracked === 0;
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -79,11 +86,13 @@ export default function WeeklyDateSelector({
       >
         {days.map((item) => {
           const isSelected = item.dateStr === currentSelected;
+          const hasLog = loggedSet.has(item.dateStr);
           return (
             <Pressable
               key={item.dateStr}
               style={({ pressed }) => [
                 styles.dayPill,
+                isEmpty && !item.isToday && styles.dayPillEmpty,
                 isSelected && styles.dayPillActive,
                 pressed && styles.dayPillPressed,
               ]}
@@ -95,24 +104,41 @@ export default function WeeklyDateSelector({
               accessibilityLabel={`${item.dayName} ${item.dayNumber}${isSelected ? ', selected' : ''}`}
             >
               <Text
-                style={[styles.dayName, isSelected && styles.dayNameActive]}
+                style={[
+                  styles.dayName,
+                  isEmpty && !item.isToday && styles.dayTextMuted,
+                  isSelected && styles.dayNameActive,
+                ]}
                 selectable={false}
               >
                 {item.dayName}
               </Text>
               <View style={[styles.numberCircle, isSelected && styles.numberCircleActive]}>
                 <Text
-                  style={[styles.dayNumber, isSelected && styles.dayNumberActive]}
+                  style={[
+                    styles.dayNumber,
+                    isEmpty && !item.isToday && styles.dayTextMuted,
+                    isSelected && styles.dayNumberActive,
+                  ]}
                   selectable={false}
                 >
                   {item.dayNumber}
                 </Text>
               </View>
-              {item.isToday && !isSelected && <View style={styles.todayDot} />}
+              {(hasLog || (item.isToday && !isSelected)) && (
+                <View style={[styles.todayDot, isSelected && styles.dotOnActive]} />
+              )}
             </Pressable>
           );
         })}
       </ScrollView>
+      {isEmpty && (
+        <View style={styles.emptyHintRow}>
+          <Text style={styles.emptyHintText}>
+            No days logged yet — select Today to record your first entry
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -155,6 +181,27 @@ const styles = StyleSheet.create({
   dayPillPressed: {
     opacity: 0.8,
     transform: [{ scale: 0.94 }],
+  },
+  dayPillEmpty: {
+    borderStyle: 'dashed',
+    backgroundColor: 'transparent',
+    opacity: 0.65,
+  },
+  dayTextMuted: {
+    color: colors.textMuted,
+  },
+  dotOnActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  emptyHintRow: {
+    alignItems: 'center',
+    marginTop: 6,
+    paddingHorizontal: spacing.xl,
+  },
+  emptyHintText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textMuted,
   },
   dayName: {
     fontSize: 12,

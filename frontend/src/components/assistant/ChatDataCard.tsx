@@ -80,7 +80,9 @@ export function ChatDataCard({ card }: ChatDataCardProps) {
               <Text style={styles.metricLbl}>Discretionary</Text>
             </View>
             <View style={styles.metricBox}>
-              <Text style={styles.metricVal}>₹{Number(data.discretionary_spend ?? 0).toLocaleString()}</Text>
+              <Text style={styles.metricVal}>
+                ₹{Number(data.discretionary_spend ?? 0).toLocaleString()}
+              </Text>
               <Text style={styles.metricLbl}>Wants / Fun</Text>
             </View>
           </View>
@@ -88,15 +90,21 @@ export function ChatDataCard({ card }: ChatDataCardProps) {
           {Array.isArray(data.top_categories) && data.top_categories.length > 0 ? (
             <View style={styles.categoriesSection}>
               <Text style={styles.subSectionTitle}>Top Categories</Text>
-              {data.top_categories.slice(0, 3).map((c: { category: string; pct: number; amount: number }, i: number) => (
-                <View key={i} style={styles.categoryRow}>
-                  <Text style={styles.categoryName}>{c.category}</Text>
-                  <View style={styles.categoryBarWrap}>
-                    <View style={[styles.categoryBarFill, { width: `${Math.min(100, c.pct || 0)}%` }]} />
+              {data.top_categories
+                .slice(0, 3)
+                .map((c: { category: string; pct: number; amount: number }, i: number) => (
+                  <View key={i} style={styles.categoryRow}>
+                    <Text style={styles.categoryName}>{c.category}</Text>
+                    <View style={styles.categoryBarWrap}>
+                      <View
+                        style={[styles.categoryBarFill, { width: `${Math.min(100, c.pct || 0)}%` }]}
+                      />
+                    </View>
+                    <Text style={styles.categoryAmount}>
+                      ₹{c.amount} ({c.pct}%)
+                    </Text>
                   </View>
-                  <Text style={styles.categoryAmount}>₹{c.amount} ({c.pct}%)</Text>
-                </View>
-              ))}
+                ))}
             </View>
           ) : null}
         </View>
@@ -114,7 +122,9 @@ export function ChatDataCard({ card }: ChatDataCardProps) {
 
           <View style={styles.metricsRow}>
             <View style={styles.metricBox}>
-              <Text style={[styles.metricVal, { color: colors.primary }]}>{data.avg_deep_work_hours ?? 0}h</Text>
+              <Text style={[styles.metricVal, { color: colors.primary }]}>
+                {data.avg_deep_work_hours ?? 0}h
+              </Text>
               <Text style={styles.metricLbl}>Deep Work/Day</Text>
             </View>
             <View style={styles.metricBox}>
@@ -141,8 +151,23 @@ export function ChatDataCard({ card }: ChatDataCardProps) {
               <Ionicons name="flask" size={16} color={colors.purple} />
             </View>
             <Text style={styles.cardTitle}>{title}</Text>
-            <View style={[styles.statusPill, { backgroundColor: data.status === 'ACTIVE' ? 'rgba(66, 215, 122, 0.15)' : 'rgba(255, 255, 255, 0.1)' }]}>
-              <Text style={[styles.statusPillText, { color: data.status === 'ACTIVE' ? colors.green : colors.textSecondary }]}>
+            <View
+              style={[
+                styles.statusPill,
+                {
+                  backgroundColor:
+                    data.status === 'ACTIVE'
+                      ? 'rgba(66, 215, 122, 0.15)'
+                      : 'rgba(255, 255, 255, 0.1)',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusPillText,
+                  { color: data.status === 'ACTIVE' ? colors.green : colors.textSecondary },
+                ]}
+              >
                 {data.status}
               </Text>
             </View>
@@ -155,11 +180,19 @@ export function ChatDataCard({ card }: ChatDataCardProps) {
           <View style={styles.metricsRow}>
             <View style={styles.metricBox}>
               <Text style={styles.metricVal}>{data.adherence_rate_pct ?? 0}%</Text>
-              <Text style={styles.metricLbl}>Adherence ({data.days_completed}/{data.duration_days}d)</Text>
+              <Text style={styles.metricLbl}>
+                Adherence ({data.days_completed}/{data.duration_days}d)
+              </Text>
             </View>
             <View style={styles.metricBox}>
-              <Text style={[styles.metricVal, { color: (data.outcome_delta ?? 0) >= 0 ? colors.green : colors.red }]}>
-                {(data.outcome_delta ?? 0) > 0 ? '+' : ''}{data.outcome_delta ?? '0.00'}
+              <Text
+                style={[
+                  styles.metricVal,
+                  { color: (data.outcome_delta ?? 0) >= 0 ? colors.green : colors.red },
+                ]}
+              >
+                {(data.outcome_delta ?? 0) > 0 ? '+' : ''}
+                {data.outcome_delta ?? '0.00'}
               </Text>
               <Text style={styles.metricLbl}>Delta ({data.desired_direction})</Text>
             </View>
@@ -173,20 +206,23 @@ export function ChatDataCard({ card }: ChatDataCardProps) {
 
     case 'lifescore_overview': {
       const sleepScore = data.sleep_score != null ? Math.round(Number(data.sleep_score)) : null;
-      const prodScore = data.productivity_score != null ? Math.round(Number(data.productivity_score)) : null;
+      const prodScore =
+        data.productivity_score != null ? Math.round(Number(data.productivity_score)) : null;
       const healthScore = data.health_score != null ? Math.round(Number(data.health_score)) : null;
-      const financeScore = data.finance_score != null ? Math.round(Number(data.finance_score)) : null;
+      const financeScore =
+        data.finance_score != null ? Math.round(Number(data.finance_score)) : null;
 
       const sleepClass = getScoreClassification(sleepScore);
       const prodClass = getScoreClassification(prodScore);
       const healthClass = getScoreClassification(healthScore);
       const financeClass = getScoreClassification(financeScore);
 
-      const overallScore = data.overall_score != null
-        ? Math.round(Number(data.overall_score))
-        : data.life_score != null
-          ? Math.round(Number(data.life_score))
-          : null;
+      const overallScore =
+        data.overall_score != null
+          ? Math.round(Number(data.overall_score))
+          : data.life_score != null
+            ? Math.round(Number(data.life_score))
+            : null;
 
       return (
         <View style={styles.cardContainer}>
@@ -195,9 +231,7 @@ export function ChatDataCard({ card }: ChatDataCardProps) {
               <Ionicons name="trending-up" size={16} color={colors.primary} />
             </View>
             <Text style={styles.cardTitle}>{title}</Text>
-            {overallScore != null && (
-              <ScoreBadge score={overallScore} size="xs" showScore={true} />
-            )}
+            {overallScore != null && <ScoreBadge score={overallScore} size="xs" showScore={true} />}
           </View>
 
           <View style={styles.metricsRow}>
@@ -205,28 +239,50 @@ export function ChatDataCard({ card }: ChatDataCardProps) {
               <Text style={[styles.metricVal, sleepClass.isValid && { color: sleepClass.color }]}>
                 {sleepScore ?? '—'}
               </Text>
-              <ScoreBadge score={sleepScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+              <ScoreBadge
+                score={sleepScore}
+                size="xs"
+                showScore={false}
+                style={{ marginVertical: 2 }}
+              />
               <Text style={styles.metricLbl}>Sleep</Text>
             </View>
             <View style={styles.metricBox}>
               <Text style={[styles.metricVal, prodClass.isValid && { color: prodClass.color }]}>
                 {prodScore ?? '—'}
               </Text>
-              <ScoreBadge score={prodScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+              <ScoreBadge
+                score={prodScore}
+                size="xs"
+                showScore={false}
+                style={{ marginVertical: 2 }}
+              />
               <Text style={styles.metricLbl}>Productivity</Text>
             </View>
             <View style={styles.metricBox}>
               <Text style={[styles.metricVal, healthClass.isValid && { color: healthClass.color }]}>
                 {healthScore ?? '—'}
               </Text>
-              <ScoreBadge score={healthScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+              <ScoreBadge
+                score={healthScore}
+                size="xs"
+                showScore={false}
+                style={{ marginVertical: 2 }}
+              />
               <Text style={styles.metricLbl}>Health</Text>
             </View>
             <View style={styles.metricBox}>
-              <Text style={[styles.metricVal, financeClass.isValid && { color: financeClass.color }]}>
+              <Text
+                style={[styles.metricVal, financeClass.isValid && { color: financeClass.color }]}
+              >
                 {financeScore ?? '—'}
               </Text>
-              <ScoreBadge score={financeScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+              <ScoreBadge
+                score={financeScore}
+                size="xs"
+                showScore={false}
+                style={{ marginVertical: 2 }}
+              />
               <Text style={styles.metricLbl}>Finance</Text>
             </View>
           </View>

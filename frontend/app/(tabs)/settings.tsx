@@ -27,6 +27,11 @@ import { ConnectorsHubModal } from '@/src/components/connectors/ConnectorsHubMod
 import { ScoreBadge, Toggle } from '@/src/components/ui';
 import { getScoreClassification } from '@/src/utils/scoreClassification';
 import {
+  SUPPORTED_CURRENCIES,
+  formatCurrency,
+  getCurrencySymbol,
+} from '@/src/utils/currency';
+import {
   getAutoTrackingStatus,
   startAutoTracking,
   stopAutoTracking,
@@ -52,6 +57,10 @@ export default function SettingsScreen() {
   const [bulkCsvModalVisible, setBulkCsvModalVisible] = useState(false);
   const [bulkCsvText, setBulkCsvText] = useState('');
   const [bulkImporting, setBulkImporting] = useState(false);
+  const [budgetModalVisible, setBudgetModalVisible] = useState(false);
+  const [budgetDraft, setBudgetDraft] = useState('35000');
+  const [currencyDraft, setCurrencyDraft] = useState('INR');
+  const [savingBudget, setSavingBudget] = useState(false);
 
   // Settings state toggles
   const [dailyInsights, setDailyInsights] = useState(true);
@@ -138,7 +147,11 @@ export default function SettingsScreen() {
         listSuccess = false;
       }
 
-      if (currentUser) setUser(currentUser);
+      if (currentUser) {
+        setUser(currentUser);
+        setBudgetDraft(String(currentUser.monthly_budget ?? 35000));
+        setCurrencyDraft(currentUser.currency || 'INR');
+      }
       if (listSuccess) {
         setEntries(userEntries || []);
       } else {
@@ -233,10 +246,7 @@ export default function SettingsScreen() {
       };
       input.click();
     } else {
-      Alert.alert(
-        'Upload File',
-        'On mobile, paste your CSV rows into the text box below.'
-      );
+      Alert.alert('Upload File', 'On mobile, paste your CSV rows into the text box below.');
     }
   };
 
@@ -279,7 +289,10 @@ export default function SettingsScreen() {
             try {
               await authApi.deleteAccount();
               await offlineSyncService.clearAll().catch(() => {});
-              Alert.alert('Account Deleted', 'Your account and data have been wiped from LifeLens.');
+              Alert.alert(
+                'Account Deleted',
+                'Your account and data have been wiped from LifeLens.'
+              );
               router.replace('/login');
             } catch (err: unknown) {
               const msg = err instanceof Error ? err.message : 'Failed to delete account.';
@@ -301,7 +314,8 @@ export default function SettingsScreen() {
       })
     : '—';
 
-  const userDisplayName = user?.full_name || (user?.email ? user.email.split('@')[0] : 'LifeLens Explorer');
+  const userDisplayName =
+    user?.full_name || (user?.email ? user.email.split('@')[0] : 'LifeLens Explorer');
   const userInitials = (userDisplayName || 'LE')
     .split(' ')
     .filter(Boolean)
@@ -352,7 +366,12 @@ export default function SettingsScreen() {
           {/* Quick Stats Grid */}
           <View style={styles.profileStatsRow}>
             <View style={styles.profileStatItem}>
-              <Text style={[styles.profileStatValue, lifeScore !== null ? { color: getScoreClassification(lifeScore).color } : null]}>
+              <Text
+                style={[
+                  styles.profileStatValue,
+                  lifeScore !== null ? { color: getScoreClassification(lifeScore).color } : null,
+                ]}
+              >
                 {lifeScore !== null ? lifeScore.toFixed(1) : '—'}
               </Text>
               <Text style={styles.profileStatLabel}>Life Score</Text>
@@ -386,7 +405,9 @@ export default function SettingsScreen() {
               accessibilityLabel="Export historical entries as CSV"
             >
               <View style={styles.settingLeft}>
-                <View style={[styles.settingIconWrap, { backgroundColor: colors.surfaceSecondary }]}>
+                <View
+                  style={[styles.settingIconWrap, { backgroundColor: colors.surfaceSecondary }]}
+                >
                   <Ionicons name="document-text-outline" size={18} color={colors.primaryText} />
                 </View>
                 <View style={styles.settingTextCol}>
@@ -463,8 +484,19 @@ export default function SettingsScreen() {
                 <View style={styles.settingTextCol}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <Text style={styles.settingTitle}>Automated Device Connectors</Text>
-                    <View style={{ backgroundColor: '#F5ECE6', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}>
-                      <Text style={{ fontSize: 9, fontWeight: '700', color: '#66300C' }}>AUTO-SYNC</Text>
+                    <View
+                      style={{
+                        backgroundColor: '#F5ECE6',
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 9, fontWeight: '700', color: '#66300C' }}>
+                        AUTO-SYNC
+                      </Text>
                     </View>
                   </View>
                   <Text style={styles.settingDesc}>
@@ -500,20 +532,18 @@ export default function SettingsScreen() {
               {autoTrackingBusy ? (
                 <ActivityIndicator size="small" color={colors.darkButton} />
               ) : (
-                <Switch
+                <Toggle
                   value={autoTracking}
                   onValueChange={handleToggleAutoTracking}
                   disabled={autoTrackingBusy}
-                  trackColor={{ false: colors.border, true: colors.darkButton }}
-                  thumbColor="#FFFFFF"
                   accessibilityLabel="Enable automatic native tracking"
                 />
               )}
             </View>
             <View style={styles.rowDivider} />
             <Text style={[styles.settingDesc, { paddingHorizontal: 16, paddingBottom: 12 }]}>
-              Tracks only while LifeLens is open or in memory. Logged sessions are saved on
-              the device and synced when you return — no data is lost if the OS suspends the app.
+              Tracks only while LifeLens is open or in memory. Logged sessions are saved on the
+              device and synced when you return — no data is lost if the OS suspends the app.
             </Text>
           </View>
         </View>
@@ -529,9 +559,7 @@ export default function SettingsScreen() {
                 </View>
                 <View style={styles.settingTextCol}>
                   <Text style={styles.settingTitle}>Daily AI Synthesis</Text>
-                  <Text style={styles.settingDesc}>
-                    Generate predictive insight every morning
-                  </Text>
+                  <Text style={styles.settingDesc}>Generate predictive insight every morning</Text>
                 </View>
               </View>
               <Toggle
@@ -552,9 +580,7 @@ export default function SettingsScreen() {
                 </View>
                 <View style={styles.settingTextCol}>
                   <Text style={styles.settingTitle}>Anomaly Alerts</Text>
-                  <Text style={styles.settingDesc}>
-                    Detect irregular habits & sleep deficits
-                  </Text>
+                  <Text style={styles.settingDesc}>Detect irregular habits & sleep deficits</Text>
                 </View>
               </View>
               <Toggle
@@ -575,9 +601,7 @@ export default function SettingsScreen() {
                 </View>
                 <View style={styles.settingTextCol}>
                   <Text style={styles.settingTitle}>Deep Work Optimization</Text>
-                  <Text style={styles.settingDesc}>
-                    Calculate optimal focus time windows
-                  </Text>
+                  <Text style={styles.settingDesc}>Calculate optimal focus time windows</Text>
                 </View>
               </View>
               <Toggle
@@ -595,6 +619,33 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionHeader}>PREFERENCES & HARDWARE</Text>
           <View style={styles.card}>
+            <Pressable
+              style={styles.settingRow}
+              onPress={() => {
+                setBudgetDraft(String(user?.monthly_budget ?? 35000));
+                setCurrencyDraft(user?.currency || 'INR');
+                setBudgetModalVisible(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Configure monthly budget and currency"
+            >
+              <View style={styles.settingLeft}>
+                <View style={[styles.settingIconWrap, { backgroundColor: '#FFEAE0' }]}>
+                  <Ionicons name="wallet-outline" size={18} color="#C05621" />
+                </View>
+                <View style={styles.settingTextCol}>
+                  <Text style={styles.settingTitle}>Monthly Budget & Currency</Text>
+                  <Text style={styles.settingDesc}>
+                    {formatCurrency(user?.monthly_budget ?? 35000, user?.currency || 'INR')} / month (
+                    {user?.currency || 'INR'})
+                  </Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </Pressable>
+
+            <View style={styles.rowDivider} />
+
             <View style={styles.settingRow}>
               <View style={styles.settingLeft}>
                 <View style={[styles.settingIconWrap, { backgroundColor: '#EDF5DC' }]}>
@@ -609,9 +660,7 @@ export default function SettingsScreen() {
               </View>
               <Toggle
                 value={cloudSync}
-                onValueChange={(val) =>
-                  saveToggle(STORAGE_KEYS.CLOUD_SYNC, val, setCloudSync)
-                }
+                onValueChange={(val) => saveToggle(STORAGE_KEYS.CLOUD_SYNC, val, setCloudSync)}
                 accessibilityLabel="LifeLens Cloud Sync toggle"
               />
             </View>
@@ -620,7 +669,9 @@ export default function SettingsScreen() {
 
             <View style={styles.settingRow}>
               <View style={styles.settingLeft}>
-                <View style={[styles.settingIconWrap, { backgroundColor: colors.surfaceSecondary }]}>
+                <View
+                  style={[styles.settingIconWrap, { backgroundColor: colors.surfaceSecondary }]}
+                >
                   <Ionicons name="finger-print-outline" size={18} color={colors.primaryText} />
                 </View>
                 <View style={styles.settingTextCol}>
@@ -632,9 +683,7 @@ export default function SettingsScreen() {
               </View>
               <Toggle
                 value={haptics}
-                onValueChange={(val) =>
-                  saveToggle(STORAGE_KEYS.HAPTICS, val, setHaptics)
-                }
+                onValueChange={(val) => saveToggle(STORAGE_KEYS.HAPTICS, val, setHaptics)}
                 accessibilityLabel="Haptic Feedback toggle"
               />
             </View>
@@ -694,6 +743,124 @@ export default function SettingsScreen() {
         onSyncComplete={loadProfileData}
       />
 
+      {/* Monthly Budget & Currency Modal */}
+      <Modal
+        visible={budgetModalVisible}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setBudgetModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="wallet-outline" size={18} color="#C05621" />
+                <Text style={styles.modalTitle}>Monthly Budget & Currency</Text>
+              </View>
+              <Pressable onPress={() => setBudgetModalVisible(false)} hitSlop={8}>
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+            <Text style={styles.modalSubtitle}>
+              Used across budget overrun forecasts, morning briefings, and expense cards.
+            </Text>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingVertical: 6 }}
+            >
+              {SUPPORTED_CURRENCIES.map((c) => {
+                const active = c.code === currencyDraft;
+                return (
+                  <Pressable
+                    key={c.code}
+                    style={[
+                      styles.modalBtnSecondary,
+                      active && { backgroundColor: colors.darkButton, borderColor: colors.darkButton },
+                    ]}
+                    onPress={() => setCurrencyDraft(c.code)}
+                  >
+                    <Text
+                      style={[
+                        styles.modalBtnSecondaryText,
+                        active && { color: '#FFFFFF' },
+                      ]}
+                    >
+                      {c.symbol} {c.code}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radius.md,
+                paddingHorizontal: spacing.md,
+                height: 46,
+                marginVertical: spacing.sm,
+              }}
+            >
+              <Text style={{ fontSize: 18, fontWeight: '700', color: colors.darkButton, marginRight: 8 }}>
+                {getCurrencySymbol(currencyDraft)}
+              </Text>
+              <TextInput
+                style={{ flex: 1, fontSize: 16, fontWeight: '700', color: colors.primaryText }}
+                value={budgetDraft}
+                onChangeText={setBudgetDraft}
+                keyboardType="numeric"
+                placeholder="35000"
+              />
+            </View>
+
+            <View style={styles.modalActionRow}>
+              <TouchableOpacity
+                style={styles.modalBtnSecondary}
+                onPress={() => setBudgetModalVisible(false)}
+              >
+                <Text style={styles.modalBtnSecondaryText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalBtnPrimary}
+                disabled={savingBudget}
+                onPress={async () => {
+                  const parsed = Number(budgetDraft.replace(/[^0-9.]/g, ''));
+                  if (!Number.isFinite(parsed) || parsed <= 0) {
+                    Alert.alert('Invalid Budget', 'Enter a positive monthly budget amount.');
+                    return;
+                  }
+                  setSavingBudget(true);
+                  try {
+                    const updated = await authApi.updateSettings({
+                      monthly_budget: parsed,
+                      currency: currencyDraft,
+                    });
+                    setUser(updated);
+                    setBudgetModalVisible(false);
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : 'Failed to update budget.';
+                    Alert.alert('Update Failed', msg);
+                  } finally {
+                    setSavingBudget(false);
+                  }
+                }}
+              >
+                {savingBudget ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.modalBtnPrimaryText}>Save Budget</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Bulk CSV Import Modal */}
       <Modal
         visible={bulkCsvModalVisible}
@@ -713,7 +880,8 @@ export default function SettingsScreen() {
               </Pressable>
             </View>
             <Text style={styles.modalSubtitle}>
-              Paste CSV records or pick a file with columns: date, sleep_hours, sleep_quality, screen_time_hours, steps, deep_work_hours, daily_spend
+              Paste CSV records or pick a file with columns: date, sleep_hours, sleep_quality,
+              screen_time_hours, steps, deep_work_hours, daily_spend
             </Text>
 
             <TextInput

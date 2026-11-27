@@ -37,7 +37,9 @@ export function MoodSlider({ label, value, onChange }: MoodSliderProps) {
         <Text style={styles.label}>{label}</Text>
         <View style={styles.feedbackBadge}>
           <Text style={styles.emojiText}>{current.emoji}</Text>
-          <Text style={styles.feedbackText}>{value}/10 • {current.desc}</Text>
+          <Text style={styles.feedbackText}>
+            {value}/10 • {current.desc}
+          </Text>
           <ScoreBadge score={scaledScore} size="xs" />
         </View>
       </View>
@@ -138,4 +140,3 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 });
-

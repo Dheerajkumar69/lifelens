@@ -48,6 +48,12 @@ import {
 } from '../src/services/healthSyncService.ts';
 
 import {
+  GOOGLE_FIT_PACKAGE,
+  mapHealthConnectSleepStage,
+  aggregateHealthConnectRecords,
+} from '../src/services/healthConnectBridge.ts';
+
+import {
   resolvePackageInfo,
   isLateNightHour,
   processRawAppSessions,
@@ -477,5 +483,101 @@ test('Phase 5.7: Ingestion API Client Contracts', async (t) => {
     assert.ok(lastRequest);
     assert.match(lastRequest.url, /\/api\/ingestion\/sync$/);
     assert.equal(lastRequest.options.method, 'POST');
+  });
+
+  await t.test('ingestionApi.ingestHealthBatch sends POST /api/ingestion/health/batch', async () => {
+    const payload = {
+      records: [
+        {
+          date: '2026-11-05',
+          source: 'GOOGLE_HEALTH_CONNECT',
+          source_app: 'Google Fit (Health Connect)',
+          steps: 8500,
+          auto_merge_daily_entry: true,
+        },
+      ],
+    };
+    await ingestionApi.ingestHealthBatch(payload);
+
+    assert.ok(lastRequest);
+    assert.match(lastRequest.url, /\/api\/ingestion\/health\/batch$/);
+    assert.equal(lastRequest.options.method, 'POST');
+  });
+});
+
+// ── 9. Android Health Connect & Google Fit Bridge Aggregation ─────────────────
+
+test('Phase 5.9: Health Connect & Google Fit Record Aggregation', async (t) => {
+  await t.test('Maps Health Connect SleepStageType integers to LifeLens stages', () => {
+    assert.equal(mapHealthConnectSleepStage(1), 'AWAKE');
+    assert.equal(mapHealthConnectSleepStage(3), 'AWAKE');
+    assert.equal(mapHealthConnectSleepStage(2), 'CORE');
+    assert.equal(mapHealthConnectSleepStage(4), 'CORE');
+    assert.equal(mapHealthConnectSleepStage(5), 'DEEP');
+    assert.equal(mapHealthConnectSleepStage(6), 'REM');
+  });
+
+  await t.test('Aggregates multi-day Health Connect records and filters by Google Fit origin', () => {
+    const bundle = {
+      stepsRecords: [
+        {
+          startTime: '2026-11-05T10:00:00Z',
+          endTime: '2026-11-05T11:00:00Z',
+          count: 4200,
+          metadata: { dataOrigin: GOOGLE_FIT_PACKAGE },
+        },
+        {
+          startTime: '2026-11-05T12:00:00Z',
+          endTime: '2026-11-05T13:00:00Z',
+          count: 1500,
+          metadata: { dataOrigin: 'com.sec.android.app.shealth' },
+        },
+      ],
+      sleepRecords: [
+        {
+          startTime: '2026-11-04T23:00:00Z',
+          endTime: '2026-11-05T06:30:00Z',
+          stages: [
+            { startTime: '2026-11-04T23:00:00Z', endTime: '2026-11-05T01:00:00Z', stage: 5 },
+            { startTime: '2026-11-05T01:00:00Z', endTime: '2026-11-05T06:30:00Z', stage: 4 },
+          ],
+          metadata: { dataOrigin: GOOGLE_FIT_PACKAGE },
+        },
+      ],
+      exerciseRecords: [
+        {
+          startTime: '2026-11-05T17:00:00Z',
+          endTime: '2026-11-05T17:45:00Z',
+          metadata: { dataOrigin: GOOGLE_FIT_PACKAGE },
+        },
+      ],
+      caloriesRecords: [
+        {
+          startTime: '2026-11-05T17:00:00Z',
+          endTime: '2026-11-05T17:45:00Z',
+          energy: { inKilocalories: 340 },
+          metadata: { dataOrigin: GOOGLE_FIT_PACKAGE },
+        },
+      ],
+      restingHrRecords: [
+        {
+          time: '2026-11-05T07:00:00Z',
+          beatsPerMinute: 62,
+          metadata: { dataOrigin: GOOGLE_FIT_PACKAGE },
+        },
+      ],
+    };
+
+    const googleFitOnly = aggregateHealthConnectRecords(bundle, { googleFitOnly: true });
+    assert.equal(googleFitOnly.length, 1);
+    assert.equal(googleFitOnly[0].steps, 4200);
+    assert.equal(googleFitOnly[0].activeMinutes, 45);
+    assert.equal(googleFitOnly[0].caloriesBurned, 340);
+    assert.equal(googleFitOnly[0].restingHeartRate, 62);
+    assert.equal(googleFitOnly[0].sleepSamples.length, 2);
+    assert.equal(googleFitOnly[0].sleepSamples[0].stage, 'DEEP');
+
+    const allSources = aggregateHealthConnectRecords(bundle, { googleFitOnly: false });
+    assert.equal(allSources[0].steps, 5700);
   });
 });

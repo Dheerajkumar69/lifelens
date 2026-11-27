@@ -147,10 +147,7 @@ export const classifyScore = getScoreClassification;
 /**
  * Format helper: returns formatted string like "25 / 100 • Healthy" or "-- / 100 • Not available"
  */
-export function formatScoreWithCategory(
-  score: number | null | undefined,
-  decimals = 0
-): string {
+export function formatScoreWithCategory(score: number | null | undefined, decimals = 0): string {
   const classification = getScoreClassification(score);
   if (!classification.isValid || score === null || score === undefined) {
     return '-- / 100 • Not available';

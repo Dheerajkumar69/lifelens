@@ -37,10 +37,7 @@ export default function AnomalyAlerts({ alerts = [] }: AnomalyAlertsProps) {
         <Text style={styles.title}>Anomaly Alerts</Text>
       </View>
       {alerts.map((alert, index) => (
-        <View
-          key={index}
-          style={[styles.row, index === alerts.length - 1 && styles.lastRow]}
-        >
+        <View key={index} style={[styles.row, index === alerts.length - 1 && styles.lastRow]}>
           <View style={styles.iconContainer}>
             <Ionicons name="alert-circle" size={16} color="#FF9F4A" />
           </View>

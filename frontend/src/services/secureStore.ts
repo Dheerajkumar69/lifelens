@@ -30,7 +30,10 @@ export const secureStorage = {
         return;
       }
     } catch (err) {
-      console.warn(`[LifeLens SecureStore] Native storage write failed for ${key}, falling back:`, err);
+      console.warn(
+        `[LifeLens SecureStore] Native storage write failed for ${key}, falling back:`,
+        err
+      );
     }
     await AsyncStorage.setItem(key, value);
   },
@@ -45,7 +48,10 @@ export const secureStorage = {
         if (val !== null) return val;
       }
     } catch (err) {
-      console.warn(`[LifeLens SecureStore] Native storage read failed for ${key}, falling back:`, err);
+      console.warn(
+        `[LifeLens SecureStore] Native storage read failed for ${key}, falling back:`,
+        err
+      );
     }
     return AsyncStorage.getItem(key);
   },
@@ -60,7 +66,10 @@ export const secureStorage = {
         return;
       }
     } catch (err) {
-      console.warn(`[LifeLens SecureStore] Native storage delete failed for ${key}, falling back:`, err);
+      console.warn(
+        `[LifeLens SecureStore] Native storage delete failed for ${key}, falling back:`,
+        err
+      );
     }
     await AsyncStorage.removeItem(key);
   },

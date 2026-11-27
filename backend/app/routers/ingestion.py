@@ -8,6 +8,7 @@ from app.utils.security import get_current_user
 from app.cache.redis_client import invalidate_user_cache
 from app.schemas.ingestion import (
     HealthIngestPayload,
+    HealthBatchIngestPayload,
     UsageIngestPayload,
     SmsIngestPayload,
     StatementIngestPayload,
@@ -78,6 +79,26 @@ async def ingest_health(
     Normalizes sleep intervals and daily totals, updating DailyEntry automatically.
     """
     result = await ingestion_service.ingest_health_data(db, user_id, payload)
+    invalidate_user_cache(user_id)
+    return result
+
+
+@router.post(
+    "/health/batch",
+    response_model=SyncResultResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Batch-ingest multi-day health records from Health Connect / Google Fit",
+)
+async def ingest_health_batch(
+    payload: HealthBatchIngestPayload,
+    db: AsyncSession = Depends(get_db),
+    user_id: str = Depends(get_current_user),
+):
+    """
+    Batch endpoint for loading historical health metrics (up to 90 days)
+    from Android Health Connect (including Google Fit synced data).
+    """
+    result = await ingestion_service.ingest_health_batch(db, user_id, payload)
     invalidate_user_cache(user_id)
     return result
 

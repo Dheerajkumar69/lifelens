@@ -43,7 +43,7 @@ async def upload_csv(
     if not file.filename or not file.filename.lower().endswith('.csv'):
         from fastapi import HTTPException
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="File must be a .csv file."
         )
     result = await import_csv(db, user_id, file)

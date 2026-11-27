@@ -87,7 +87,14 @@ export function ExperimentEvaluationModal({
     }
   };
 
-  const getVerdictTheme = (verdict: string): { bg: string; border: string; color: string; icon: React.ComponentProps<typeof Ionicons>['name'] } => {
+  const getVerdictTheme = (
+    verdict: string
+  ): {
+    bg: string;
+    border: string;
+    color: string;
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+  } => {
     switch (verdict) {
       case 'SUCCESS':
         return {
@@ -180,7 +187,8 @@ export function ExperimentEvaluationModal({
                         {evaluation.verdict_label}
                       </Text>
                       <Text style={styles.verdictSubtitle}>
-                        Adherence: {evaluation.adherence_rate}% ({evaluation.days_adhered}/{evaluation.total_days_tracked} days adhered)
+                        Adherence: {evaluation.adherence_rate}% ({evaluation.days_adhered}/
+                        {evaluation.total_days_tracked} days adhered)
                       </Text>
                     </View>
                   </View>
@@ -193,9 +201,7 @@ export function ExperimentEvaluationModal({
                   <Ionicons name="sparkles" size={16} color={colors.primary} />
                   <Text style={styles.synthesisEyebrow}>EVIDENCE-BASED SYNTHESIS</Text>
                 </View>
-                <Text style={styles.synthesisText}>
-                  {evaluation.plain_english_synthesis}
-                </Text>
+                <Text style={styles.synthesisText}>{evaluation.plain_english_synthesis}</Text>
                 <View style={styles.recommendationBox}>
                   <Text style={styles.recommendationTitle}>Actionable Recommendation:</Text>
                   <Text style={styles.recommendationText}>
@@ -239,8 +245,8 @@ export function ExperimentEvaluationModal({
                                 ? colors.green
                                 : colors.error
                               : evaluation.desired_direction === 'DECREASE'
-                              ? colors.green
-                              : colors.error,
+                                ? colors.green
+                                : colors.error,
                         },
                       ]}
                     >
@@ -263,10 +269,10 @@ export function ExperimentEvaluationModal({
                       {Math.abs(evaluation.effect_size_cohens_d) >= 0.8
                         ? 'Large Effect'
                         : Math.abs(evaluation.effect_size_cohens_d) >= 0.5
-                        ? 'Moderate Effect'
-                        : Math.abs(evaluation.effect_size_cohens_d) >= 0.2
-                        ? 'Small Effect'
-                        : 'Negligible'}
+                          ? 'Moderate Effect'
+                          : Math.abs(evaluation.effect_size_cohens_d) >= 0.2
+                            ? 'Small Effect'
+                            : 'Negligible'}
                     </Text>
                   </View>
                 </View>
@@ -275,7 +281,11 @@ export function ExperimentEvaluationModal({
               {/* Statistical Rigor Pill */}
               <View style={styles.rigorRow}>
                 <Ionicons
-                  name={evaluation.is_statistically_significant ? 'shield-checkmark' : 'information-circle'}
+                  name={
+                    evaluation.is_statistically_significant
+                      ? 'shield-checkmark'
+                      : 'information-circle'
+                  }
                   size={16}
                   color={evaluation.is_statistically_significant ? colors.green : colors.textMuted}
                 />
@@ -306,8 +316,8 @@ export function ExperimentEvaluationModal({
                               item.adhered === true
                                 ? 'checkmark'
                                 : item.adhered === false
-                                ? 'close'
-                                : 'ellipse'
+                                  ? 'close'
+                                  : 'ellipse'
                             }
                             size={10}
                             color={colors.background}
@@ -375,7 +385,8 @@ export function ExperimentEvaluationModal({
                       Adopt intervention as a permanent daily habit
                     </Text>
                     <Text style={styles.habitToggleSub}>
-                      Automatically tracks this rule in your Daily Habits Matrix with streak tracking.
+                      Automatically tracks this rule in your Daily Habits Matrix with streak
+                      tracking.
                     </Text>
                   </View>
                 </Pressable>
@@ -386,11 +397,7 @@ export function ExperimentEvaluationModal({
           {/* Footer Complete Button */}
           {evaluation && (
             <View style={styles.footer}>
-              <Pressable
-                style={styles.footerCancelBtn}
-                onPress={onClose}
-                disabled={submitting}
-              >
+              <Pressable style={styles.footerCancelBtn} onPress={onClose} disabled={submitting}>
                 <Text style={styles.footerCancelText}>Close</Text>
               </Pressable>
 

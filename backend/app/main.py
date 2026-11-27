@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.database import create_db_tables, get_db
 from app.cache.redis_client import REDIS_AVAILABLE, redis_client
 from app.routers import auth, entries, analytics, telemetry, experiments, assistant, ingestion
@@ -26,7 +26,14 @@ def _check_rate_limit(client_ip: str, path: str) -> bool:
     """Returns True if request is allowed, False if rate-limited."""
     now = time.monotonic()
     # Route specific limits per minute (generous bounds for dev/tests, strict on auth/AI)
-    if path.startswith("/api/auth/login") or path.startswith("/api/auth/register"):
+    if (
+        path.startswith("/api/auth/login")
+        or path.startswith("/api/auth/register")
+        or path.startswith("/api/auth/forgot-password")
+        or path.startswith("/api/auth/reset-password")
+        or path.startswith("/api/auth/verify-email")
+        or path.startswith("/api/auth/resend-verification")
+    ):
         max_req = 60
     elif path.startswith("/api/assistant"):
         max_req = 120
@@ -139,30 +146,63 @@ async def security_and_limit_middleware(request: Request, call_next):
 
     return response
 
+DEFAULT_PRODUCTION_ORIGINS = [
+    "https://app.lifelens.ai",
+    "https://lifelens.ai",
+]
+
+_DEV_CORS_ORIGINS = [
+    "http://localhost:8081",    # Expo web dev server
+    "http://localhost:19006",   # Expo web (older SDK)
+    "http://localhost:8000",    # Local backend self-calls
+    "http://127.0.0.1:8081",    # Alternative localhost
+    "http://127.0.0.1:19006",
+    # Android/iOS native HTTP requests have no CORS origin; some WebViews send null
+    "null",
+    # Expo dev server can also run on these ports
+    "http://localhost:8082",
+    "http://localhost:19000",
+    "http://localhost:19001",
+    "http://localhost:19002",
+]
+
+
+def build_cors_config(app_settings: Settings) -> dict:
+    """Build CORSMiddleware keyword arguments based on the active environment."""
+    is_dev_or_test = app_settings.ENVIRONMENT.strip().lower() in ("development", "testing", "test")
+    configured_origins = app_settings.parsed_allowed_origins()
+
+    if is_dev_or_test:
+        candidates = []
+        if app_settings.FRONTEND_URL:
+            candidates.append(app_settings.FRONTEND_URL.strip().rstrip("/"))
+        candidates.extend(_DEV_CORS_ORIGINS)
+        candidates.extend(configured_origins)
+
+        allow_origins: list[str] = []
+        seen: set[str] = set()
+        for origin in candidates:
+            if origin and origin not in seen:
+                seen.add(origin)
+                allow_origins.append(origin)
+
+        allow_origin_regex: str | None = r"^https?://.*"
+    else:
+        allow_origins = configured_origins or list(DEFAULT_PRODUCTION_ORIGINS)
+        allow_origin_regex = None
+
+    return {
+        "allow_origins": allow_origins,
+        "allow_origin_regex": allow_origin_regex,
+        "allow_credentials": True,
+        "allow_methods": ["*"],
+        "allow_headers": ["*"],
+        "expose_headers": ["*"],
+    }
+
+
 # CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        settings.FRONTEND_URL,
-        "http://localhost:8081",    # Expo web dev server
-        "http://localhost:19006",   # Expo web (older SDK)
-        "http://localhost:8000",    # Local backend self-calls
-        "http://127.0.0.1:8081",    # Alternative localhost
-        "http://127.0.0.1:19006",
-        # Android/iOS native HTTP requests have no CORS origin; some WebViews send null
-        "null",
-        # Expo dev server can also run on these ports
-        "http://localhost:8082",
-        "http://localhost:19000",
-        "http://localhost:19001",
-        "http://localhost:19002",
-    ],
-    allow_origin_regex=r"^https?://.*",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, **build_cors_config(settings))
 
 # Include routers
 app.include_router(auth.router, prefix="/api/auth", tags=["Authentication"])

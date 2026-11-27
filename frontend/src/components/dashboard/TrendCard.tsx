@@ -8,35 +8,31 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Platform } from 'react-native';
 
-import { colors }  from '@/src/theme/colors';
+import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
-import { radius }  from '@/src/theme/radius';
+import { radius } from '@/src/theme/radius';
 import { ScoreBadge } from '@/src/components/ui/ScoreBadge';
 import { getScoreClassification, SCORE_CATEGORIES } from '@/src/utils/scoreClassification';
-import {
-  formatAxisDate,
-  getMilestoneLabels,
-  sliceTrendData,
-} from '@/src/utils/trendChart';
+import { formatAxisDate, getMilestoneLabels, sliceTrendData } from '@/src/utils/trendChart';
 
 interface DataPoint {
-  day:   string;
+  day: string;
   value: number;
 }
 
 interface TrendCardProps {
-  data?:         DataPoint[];
-  latestScore?:  number;
-  monthChange?:  string;
+  data?: DataPoint[];
+  latestScore?: number;
+  monthChange?: string;
 }
 
 const TIMEFRAMES = ['7D', '14D', '30D', '90D'] as const;
 type Timeframe = (typeof TIMEFRAMES)[number];
 
 export default function TrendCard({
-  data         = [],
-  latestScore  = 0,
-  monthChange  = '0%',
+  data = [],
+  latestScore = 0,
+  monthChange = '0%',
 }: TrendCardProps) {
   const [selected, setSelected] = useState<Timeframe>('30D');
   const maxVal = 100;
@@ -47,7 +43,9 @@ export default function TrendCard({
   const displayScore =
     latestScore > 0
       ? latestScore
-      : (visibleData.length > 0 ? visibleData[visibleData.length - 1].value : 0);
+      : visibleData.length > 0
+        ? visibleData[visibleData.length - 1].value
+        : 0;
   const hasScore = displayScore > 0;
   const latestClass = getScoreClassification(displayScore);
   const showAllBarLabels = visibleData.length <= 7;
@@ -102,9 +100,7 @@ export default function TrendCard({
             accessibilityRole="button"
             accessibilityState={{ selected: selected === tf }}
           >
-            <Text
-              style={[styles.timePillText, selected === tf && styles.timePillTextActive]}
-            >
+            <Text style={[styles.timePillText, selected === tf && styles.timePillTextActive]}>
               {tf}
             </Text>
           </Pressable>
@@ -143,12 +139,7 @@ export default function TrendCard({
 
       {/* X-axis labels cleanly placed below baseline */}
       {showAllBarLabels ? (
-        <View
-          style={[
-            styles.xAxisPerBarRow,
-            { gap: visibleData.length > 14 ? 2 : spacing.xs },
-          ]}
-        >
+        <View style={[styles.xAxisPerBarRow, { gap: visibleData.length > 14 ? 2 : spacing.xs }]}>
           {visibleData.map((point, i) => (
             <Text
               key={`lbl-${point.day}-${i}`}

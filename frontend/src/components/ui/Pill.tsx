@@ -7,15 +7,15 @@
 
 import { Pressable, StyleProp, StyleSheet, Text, ViewStyle } from 'react-native';
 
-import { colors }  from '@/src/theme/colors';
-import { radius }  from '@/src/theme/radius';
+import { colors } from '@/src/theme/colors';
+import { radius } from '@/src/theme/radius';
 import { spacing } from '@/src/theme/spacing';
 
 type PillProps = {
-  label:    string;
-  active?:  boolean;
+  label: string;
+  active?: boolean;
   onPress?: () => void;
-  style?:   StyleProp<ViewStyle>;
+  style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 };
 
@@ -28,8 +28,8 @@ export function Pill({ label, active = false, onPress, style, accessibilityLabel
       accessibilityState={{ selected: active }}
       style={({ pressed }) => [
         styles.pill,
-        active   && styles.active,
-        pressed  && styles.pressed,
+        active && styles.active,
+        pressed && styles.pressed,
         style,
       ]}
     >

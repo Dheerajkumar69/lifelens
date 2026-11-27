@@ -34,16 +34,12 @@ function AnimatedBar({ score, color }: { score: number; color: string }) {
 
   return (
     <View style={styles.barBackground}>
-      <Animated.View
-        style={[styles.barFill, { width: barWidth, backgroundColor: color }]}
-      />
+      <Animated.View style={[styles.barFill, { width: barWidth, backgroundColor: color }]} />
     </View>
   );
 }
 
-export default function ScoreBreakdown({
-  categories = [],
-}: ScoreBreakdownProps) {
+export default function ScoreBreakdown({ categories = [] }: ScoreBreakdownProps) {
   if (categories.length === 0) {
     return (
       <View style={styles.card}>
@@ -75,9 +71,7 @@ export default function ScoreBreakdown({
             </View>
             <View style={styles.barRow}>
               <AnimatedBar score={cat.score} color={catClass.color} />
-              <Text style={[styles.percentage, { color: catClass.color }]}>
-                {cat.score}%
-              </Text>
+              <Text style={[styles.percentage, { color: catClass.color }]}>{cat.score}%</Text>
             </View>
           </View>
         );

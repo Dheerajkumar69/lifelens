@@ -10,19 +10,13 @@
  */
 
 import React from 'react';
-import {
-  Animated,
-  Platform,
-  Pressable,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, type Tabs } from 'expo-router';
 
-import { colors }  from '@/src/theme/colors';
-import { radius }  from '@/src/theme/radius';
+import { colors } from '@/src/theme/colors';
+import { radius } from '@/src/theme/radius';
 import { spacing } from '@/src/theme/spacing';
 
 interface NavigationEmitEvent {
@@ -39,7 +33,11 @@ interface LegacyTabBarNavigation {
 
 interface ModernTabBarProps {
   emitter?: {
-    emit: (event: { type: string; target: string; canPreventDefault: boolean }) => NavigationEmitEvent;
+    emit: (event: {
+      type: string;
+      target: string;
+      canPreventDefault: boolean;
+    }) => NavigationEmitEvent;
   };
   navigateToTab?: (routeKey: string) => void;
 }
@@ -55,36 +53,36 @@ export type TabRoute = FloatingTabBarProps['state']['routes'][number];
 type RouteIconMap = Record<string, React.ComponentProps<typeof Ionicons>['name']>;
 
 const ICONS: RouteIconMap = {
-  home:        'home-outline',
-  index:       'home-outline',
-  insights:    'sparkles-outline',
+  home: 'home-outline',
+  index: 'home-outline',
+  insights: 'sparkles-outline',
   'new-entry': 'add',
-  history:     'time-outline',
-  analytics:   'stats-chart-outline',
-  two:         'stats-chart-outline',
-  settings:    'person-outline',
+  history: 'time-outline',
+  analytics: 'stats-chart-outline',
+  two: 'stats-chart-outline',
+  settings: 'person-outline',
 };
 
 const ACTIVE_ICONS: RouteIconMap = {
-  home:        'home',
-  index:       'home',
-  insights:    'sparkles',
+  home: 'home',
+  index: 'home',
+  insights: 'sparkles',
   'new-entry': 'add',
-  history:     'time',
-  analytics:   'stats-chart',
-  two:         'stats-chart',
-  settings:    'person',
+  history: 'time',
+  analytics: 'stats-chart',
+  two: 'stats-chart',
+  settings: 'person',
 };
 
 const LABELS: Record<string, string> = {
-  home:        'Home',
-  index:       'Home',
-  insights:    'Insights',
+  home: 'Home',
+  index: 'Home',
+  insights: 'Insights',
   'new-entry': 'Log Entry',
-  history:     'History',
-  analytics:   'Analytics',
-  two:         'Analytics',
-  settings:    'Profile',
+  history: 'History',
+  analytics: 'Analytics',
+  two: 'Analytics',
+  settings: 'Profile',
 };
 
 type TabBarButtonProps = {
@@ -133,11 +131,7 @@ function TabBarButton({ route, isFocused, onPress }: TabBarButtonProps) {
           { transform: [{ scale: scaleAnim }] },
         ]}
       >
-        <Ionicons
-          name={icon}
-          size={isNewEntry ? 26 : 22}
-          color={getIconColor()}
-        />
+        <Ionicons name={icon} size={isNewEntry ? 26 : 22} color={getIconColor()} />
       </Animated.View>
     </Pressable>
   );
@@ -148,7 +142,7 @@ export default function FloatingTabBar(props: FloatingTabBarProps) {
   const insets = useSafeAreaInsets();
 
   const visibleRoutes = state.routes.filter((route) => {
-    const options = descriptors?.[route.key]?.options as (Record<string, unknown> | undefined);
+    const options = descriptors?.[route.key]?.options as Record<string, unknown> | undefined;
     if (!options) return true;
     if (options.href === null) return false;
     if (

@@ -13,43 +13,43 @@ type TextVariant =
   | 'display'
   | 'heroNumber'
   | 'metricNumber'
-  | 'h1' | 'h2' | 'h3'
+  | 'h1'
+  | 'h2'
+  | 'h3'
   | 'cardTitle'
-  | 'body' | 'bodySmall'
+  | 'body'
+  | 'bodySmall'
   | 'secondary'
-  | 'label' | 'labelCaps' | 'caption';
+  | 'label'
+  | 'labelCaps'
+  | 'caption';
 
 type AppTextProps = TextProps & {
   variant?: TextVariant;
-  color?:   string;
+  color?: string;
   children: ReactNode;
-  style?:   StyleProp<TextStyle>;
+  style?: StyleProp<TextStyle>;
 };
 
-export function AppText({
-  variant = 'body',
-  color,
-  children,
-  style,
-  ...props
-}: AppTextProps) {
+export function AppText({ variant = 'body', color, children, style, ...props }: AppTextProps) {
   const base = typography[variant] ?? typography.body;
   return (
-    <RNText
-      style={[base, color ? { color } : null, style]}
-      {...props}
-    >
+    <RNText style={[base, color ? { color } : null, style]} {...props}>
       {children}
     </RNText>
   );
 }
 
 // Convenience shorthands
-export const Display    = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="display"      {...p} />;
-export const HeroNumber = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="heroNumber"   {...p} />;
-export const H1         = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="h1"           {...p} />;
-export const H2         = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="h2"           {...p} />;
-export const H3         = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="h3"           {...p} />;
-export const BodyText   = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="body"         {...p} />;
-export const Caption    = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="caption"      {...p} />;
-export const LabelCaps  = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="labelCaps"   {...p} />;
+export const Display = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="display" {...p} />;
+export const HeroNumber = (p: Omit<AppTextProps, 'variant'>) => (
+  <AppText variant="heroNumber" {...p} />
+);
+export const H1 = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="h1" {...p} />;
+export const H2 = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="h2" {...p} />;
+export const H3 = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="h3" {...p} />;
+export const BodyText = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="body" {...p} />;
+export const Caption = (p: Omit<AppTextProps, 'variant'>) => <AppText variant="caption" {...p} />;
+export const LabelCaps = (p: Omit<AppTextProps, 'variant'>) => (
+  <AppText variant="labelCaps" {...p} />
+);

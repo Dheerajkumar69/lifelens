@@ -18,11 +18,7 @@ interface LifeScoreCardProps {
   categories?: CategoryScore[];
 }
 
-export default function LifeScoreCard({
-  score,
-  change,
-  categories = [],
-}: LifeScoreCardProps) {
+export default function LifeScoreCard({ score, change, categories = [] }: LifeScoreCardProps) {
   const hasScore = typeof score === 'number' && !isNaN(score) && score > 0;
   const overallClassification = getScoreClassification(hasScore ? score : null);
   const scoreColor = hasScore ? overallClassification.color : colors.textMuted;
@@ -51,8 +47,12 @@ export default function LifeScoreCard({
 
       <View style={styles.changeBadgeWrap}>
         {hasScore && Math.abs(change) > 0 ? (
-          <View style={[styles.changeBadge, change >= 0 ? styles.positiveBadge : styles.negativeBadge]}>
-            <Text style={[styles.changeText, change >= 0 ? styles.positiveText : styles.negativeText]}>
+          <View
+            style={[styles.changeBadge, change >= 0 ? styles.positiveBadge : styles.negativeBadge]}
+          >
+            <Text
+              style={[styles.changeText, change >= 0 ? styles.positiveText : styles.negativeText]}
+            >
               {change >= 0 ? '↑ +' : '↓ '}
               {Math.abs(change).toFixed(1)} pts vs yesterday
             </Text>
@@ -74,7 +74,9 @@ export default function LifeScoreCard({
               <View key={cat.name} style={styles.categoryItem}>
                 <View style={styles.categoryHeader}>
                   <View style={[styles.dot, { backgroundColor: catColor }]} />
-                  <Text style={styles.categoryName} numberOfLines={1}>{cat.name}</Text>
+                  <Text style={styles.categoryName} numberOfLines={1}>
+                    {cat.name}
+                  </Text>
                 </View>
                 <Text style={[styles.categoryScore, { color: catColor }]}>
                   {hasCatScore ? Math.round(cat.score) : '--'}

@@ -207,7 +207,11 @@ export const telemetryApi = {
       return res;
     },
 
-    list: async (startDate?: string, endDate?: string, stage?: string): Promise<SleepInterval[]> => {
+    list: async (
+      startDate?: string,
+      endDate?: string,
+      stage?: string
+    ): Promise<SleepInterval[]> => {
       const params = new URLSearchParams();
       if (startDate) params.set('start_date', startDate);
       if (endDate) params.set('end_date', endDate);
@@ -232,7 +236,11 @@ export const telemetryApi = {
       return res;
     },
 
-    list: async (startDate?: string, endDate?: string, activityType?: string): Promise<WorkoutSession[]> => {
+    list: async (
+      startDate?: string,
+      endDate?: string,
+      activityType?: string
+    ): Promise<WorkoutSession[]> => {
       const params = new URLSearchParams();
       if (startDate) params.set('start_date', startDate);
       if (endDate) params.set('end_date', endDate);

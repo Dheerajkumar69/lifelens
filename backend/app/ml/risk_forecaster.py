@@ -70,6 +70,7 @@ class BudgetOverrunForecast:
     recommended_daily_cap: float        # Spending ceiling per day to stay on budget
     top_discretionary_categories: List[Dict[str, Any]]
     actionable_advice: str
+    currency: str = "INR"
 
 
 @dataclass
@@ -98,6 +99,25 @@ class CompositeRiskForecast:
 # ============================================================================
 # Helper Functions
 # ============================================================================
+
+CURRENCY_SYMBOLS: Dict[str, str] = {
+    "INR": "₹",
+    "USD": "$",
+    "EUR": "€",
+    "GBP": "£",
+    "SGD": "S$",
+    "AUD": "A$",
+    "CAD": "C$",
+    "JPY": "¥",
+}
+
+
+def format_currency_amount(amount: float, currency: str = "INR") -> str:
+    """Format an amount with the user's configured currency symbol."""
+    code = (currency or "INR").strip().upper()
+    sym = CURRENCY_SYMBOLS.get(code, f"{code} ")
+    return f"{sym}{amount:,.0f}"
+
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
     if val is None:
@@ -290,15 +310,17 @@ def forecast_budget_overrun(
     monthly_budget: float,
     as_of_date: Optional[date] = None,
     discretionary_by_category: Optional[Dict[str, float]] = None,
+    currency: str = "INR",
 ) -> BudgetOverrunForecast:
     """
     Forecasts month-end total spend and overrun probability using
     elapsed day run-rates, discretionary velocity, and days remaining.
     """
     ref_date = as_of_date or date.today()
+    curr_code = (currency or "INR").strip().upper()
     c_spend = max(0.0, _safe_float(current_spend))
     c_disc = max(0.0, _safe_float(current_discretionary_spend))
-    m_budget = max(1.0, _safe_float(monthly_budget, default=30000.0))
+    m_budget = max(1.0, _safe_float(monthly_budget, default=35000.0))
 
     # Calculate days in month
     year = ref_date.year
@@ -371,13 +393,13 @@ def forecast_budget_overrun(
 
     # Actionable advice
     if status == BudgetRiskStatus.DEFICIT_EXCEEDED:
-        advice = f"You have reached 100% of your ₹{m_budget:,.0f} budget on day {days_elapsed}. Restrict non-essential discretionary purchases for the next {days_remaining} days."
+        advice = f"You have reached 100% of your {format_currency_amount(m_budget, curr_code)} budget on day {days_elapsed}. Restrict non-essential discretionary purchases for the next {days_remaining} days."
     elif status == BudgetRiskStatus.OVERRUN_IMMINENT:
-        advice = f"At your current daily burn of ₹{daily_velocity:,.0f}/day, you are on track to exceed budget by ₹{projected_overrun:,.0f}. Keep daily spending under ₹{recommended_cap:,.0f}/day to balance your ledger."
+        advice = f"At your current daily burn of {format_currency_amount(daily_velocity, curr_code)}/day, you are on track to exceed budget by {format_currency_amount(projected_overrun, curr_code)}. Keep daily spending under {format_currency_amount(recommended_cap, curr_code)}/day to balance your ledger."
     elif status == BudgetRiskStatus.CAUTION:
-        advice = f"Spending is pacing slightly ahead of plan ({ratio * 100:.0f}% of budget pacing). Target ₹{recommended_cap:,.0f}/day over the next {days_remaining} days to stay safe."
+        advice = f"Spending is pacing slightly ahead of plan ({ratio * 100:.0f}% of budget pacing). Target {format_currency_amount(recommended_cap, curr_code)}/day over the next {days_remaining} days to stay safe."
     else:
-        advice = f"Spending is well controlled ({ratio * 100:.0f}% of target velocity). You have ₹{recommended_cap:,.0f}/day buffer remaining for the rest of the month."
+        advice = f"Spending is well controlled ({ratio * 100:.0f}% of target velocity). You have {format_currency_amount(recommended_cap, curr_code)}/day buffer remaining for the rest of the month."
 
     return BudgetOverrunForecast(
         monthly_budget=round(m_budget, 2),
@@ -394,6 +416,7 @@ def forecast_budget_overrun(
         recommended_daily_cap=round(recommended_cap, 2),
         top_discretionary_categories=top_categories,
         actionable_advice=advice,
+        currency=curr_code,
     )
 
 
@@ -558,11 +581,13 @@ def generate_composite_risk_forecast(
     scheduled_deep_work_hours: float = 0.0,
     discretionary_by_category: Optional[Dict[str, float]] = None,
     as_of_date: Optional[date] = None,
+    currency: str = "INR",
 ) -> CompositeRiskForecast:
     """
     Consolidates all predictive risk heads into a unified composite forecast.
     """
     ref_date = as_of_date or date.today()
+    curr_code = (currency or "INR").strip().upper()
 
     workout_f = calculate_workout_skip_risk(
         sleep_hours=sleep_hours,
@@ -580,6 +605,7 @@ def generate_composite_risk_forecast(
         monthly_budget=monthly_budget,
         as_of_date=ref_date,
         discretionary_by_category=discretionary_by_category,
+        currency=curr_code,
     )
 
     circadian_f = detect_circadian_drift(
@@ -603,7 +629,7 @@ def generate_composite_risk_forecast(
     if workout_f.risk_level in (RiskLevel.HIGH, RiskLevel.CRITICAL):
         vulnerabilities.append(f"High workout skip risk ({int(workout_f.probability * 100)}%) driven by {workout_f.primary_driver.lower()}")
     if budget_f.risk_status in (BudgetRiskStatus.OVERRUN_IMMINENT, BudgetRiskStatus.DEFICIT_EXCEEDED):
-        vulnerabilities.append(f"Spending run-rate exceeding monthly budget by ₹{budget_f.projected_overrun:,.0f}")
+        vulnerabilities.append(f"Spending run-rate exceeding monthly budget by {format_currency_amount(budget_f.projected_overrun, curr_code)}")
     if circadian_f.alert_level in (RiskLevel.HIGH, RiskLevel.CRITICAL):
         vulnerabilities.append(f"Circadian delay of ±{circadian_f.bedtime_variance_minutes:.0f} min disrupting recovery")
 

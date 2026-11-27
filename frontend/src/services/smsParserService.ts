@@ -19,60 +19,159 @@ export const MERCHANT_CATEGORY_MAP: Array<{
 }> = [
   {
     keywords: [
-      'swiggy', 'zomato', 'restaurant', 'mcdonald', 'starbucks', 'cafe', 'food',
-      'domino', 'blinkit', 'zepto', 'subway', 'kfc', 'burger king', 'dining',
-      'eats', 'dunkin', 'pizza', 'haldiram', 'barbeque', 'chai', 'coffee',
+      'swiggy',
+      'zomato',
+      'restaurant',
+      'mcdonald',
+      'starbucks',
+      'cafe',
+      'food',
+      'domino',
+      'blinkit',
+      'zepto',
+      'subway',
+      'kfc',
+      'burger king',
+      'dining',
+      'eats',
+      'dunkin',
+      'pizza',
+      'haldiram',
+      'barbeque',
+      'chai',
+      'coffee',
     ],
     category: 'Food & Dining',
     isDiscretionary: true,
   },
   {
     keywords: [
-      'uber', 'ola', 'rapido', 'metro', 'fuel', 'petrol', 'shell', 'transport',
-      'cab', 'indian oil', 'bharat petroleum', 'hpcl', 'train', 'irctc', 'toll',
-      'fastag', 'parking', 'auto', 'ride',
+      'uber',
+      'ola',
+      'rapido',
+      'metro',
+      'fuel',
+      'petrol',
+      'shell',
+      'transport',
+      'cab',
+      'indian oil',
+      'bharat petroleum',
+      'hpcl',
+      'train',
+      'irctc',
+      'toll',
+      'fastag',
+      'parking',
+      'auto',
+      'ride',
     ],
     category: 'Transportation',
     isDiscretionary: false,
   },
   {
     keywords: [
-      'amazon', 'flipkart', 'myntra', 'zara', 'apple', 'retail', 'store',
-      'shopping', 'uniqlo', 'h&m', 'nykaa', 'ajio', 'reliancedigital', 'croma',
-      'meesho', 'tatacliq', 'decathlon', 'nike', 'adidas',
+      'amazon',
+      'flipkart',
+      'myntra',
+      'zara',
+      'apple',
+      'retail',
+      'store',
+      'shopping',
+      'uniqlo',
+      'h&m',
+      'nykaa',
+      'ajio',
+      'reliancedigital',
+      'croma',
+      'meesho',
+      'tatacliq',
+      'decathlon',
+      'nike',
+      'adidas',
     ],
     category: 'Shopping',
     isDiscretionary: true,
   },
   {
     keywords: [
-      'netflix', 'spotify', 'bookmyshow', 'prime', 'movie', 'youtube',
-      'entertainment', 'steam', 'playstation', 'cinema', 'pvr', 'inox',
-      'hotstar', 'disney', 'audible', 'game', 'gaming',
+      'netflix',
+      'spotify',
+      'bookmyshow',
+      'prime',
+      'movie',
+      'youtube',
+      'entertainment',
+      'steam',
+      'playstation',
+      'cinema',
+      'pvr',
+      'inox',
+      'hotstar',
+      'disney',
+      'audible',
+      'game',
+      'gaming',
     ],
     category: 'Entertainment',
     isDiscretionary: true,
   },
   {
     keywords: [
-      'electricity', 'water', 'broadband', 'airtel', 'jio', 'bescom', 'utility',
-      'bill', 'recharge', 'gas', 'tneb', 'cesc', 'act fibernet', 'vi ', 'tatasky',
+      'electricity',
+      'water',
+      'broadband',
+      'airtel',
+      'jio',
+      'bescom',
+      'utility',
+      'bill',
+      'recharge',
+      'gas',
+      'tneb',
+      'cesc',
+      'act fibernet',
+      'vi ',
+      'tatasky',
     ],
     category: 'Utilities',
     isDiscretionary: false,
   },
   {
     keywords: [
-      'groceries', 'supermarket', 'dmart', 'bigbasket', 'instamart', "nature's basket",
-      'reliance fresh', 'more retail', 'spencer', 'vegetable', 'fruits', 'dairy',
+      'groceries',
+      'supermarket',
+      'dmart',
+      'bigbasket',
+      'instamart',
+      "nature's basket",
+      'reliance fresh',
+      'more retail',
+      'spencer',
+      'vegetable',
+      'fruits',
+      'dairy',
     ],
     category: 'Groceries',
     isDiscretionary: false,
   },
   {
     keywords: [
-      'pharmacy', 'hospital', 'apollo', 'medplus', '1mg', 'clinic', 'health',
-      'doctor', 'diagnostics', 'practo', 'care', 'medical', 'netmeds', 'pharmeasy',
+      'pharmacy',
+      'hospital',
+      'apollo',
+      'medplus',
+      '1mg',
+      'clinic',
+      'health',
+      'doctor',
+      'diagnostics',
+      'practo',
+      'care',
+      'medical',
+      'netmeds',
+      'pharmeasy',
     ],
     category: 'Healthcare',
     isDiscretionary: false,
@@ -86,48 +185,48 @@ export const MERCHANT_CATEGORY_MAP: Array<{
  * - Marketing / loan spam
  */
 export function isNonTransactionalMessage(message: string): boolean {
-    const text = message.toLowerCase();
+  const text = message.toLowerCase();
 
-    // 1. OTP detection
-    if (
-      text.includes('otp') ||
-      text.includes('one time password') ||
-      text.includes('verification code') ||
-      text.includes('security code') ||
-      text.includes('do not share') ||
-      text.includes('valid for')
-    ) {
-      return true;
-    }
+  // 1. OTP detection
+  if (
+    text.includes('otp') ||
+    text.includes('one time password') ||
+    text.includes('verification code') ||
+    text.includes('security code') ||
+    text.includes('do not share') ||
+    text.includes('valid for')
+  ) {
+    return true;
+  }
 
-    // 2. Pure balance enquiry (without a debit)
-    const hasBalance = /\b(?:bal(?:ance)?|avail(?:able)?\s+lmt)\b/i.test(text);
-    const hasDebit =
-      text.includes('debited') ||
-      text.includes('spent') ||
-      text.includes('paid') ||
-      text.includes('charged') ||
-      text.includes('withdrawn');
+  // 2. Pure balance enquiry (without a debit)
+  const hasBalance = /\b(?:bal(?:ance)?|avail(?:able)?\s+lmt)\b/i.test(text);
+  const hasDebit =
+    text.includes('debited') ||
+    text.includes('spent') ||
+    text.includes('paid') ||
+    text.includes('charged') ||
+    text.includes('withdrawn');
 
-    if (hasBalance && !hasDebit) {
-      return true;
-    }
+  if (hasBalance && !hasDebit) {
+    return true;
+  }
 
-    // 3. Marketing & loan offers
-    if (
-      text.includes('pre-approved') ||
-      text.includes('instant loan') ||
-      text.includes('congratulations') ||
-      text.includes('apply now') ||
-      text.includes('click here') ||
-      text.includes('cashback credited') ||
-      text.includes('congrats') ||
-      text.includes('exclusive offer')
-    ) {
-      return true;
-    }
+  // 3. Marketing & loan offers
+  if (
+    text.includes('pre-approved') ||
+    text.includes('instant loan') ||
+    text.includes('congratulations') ||
+    text.includes('apply now') ||
+    text.includes('click here') ||
+    text.includes('cashback credited') ||
+    text.includes('congrats') ||
+    text.includes('exclusive offer')
+  ) {
+    return true;
+  }
 
-    return false;
+  return false;
 }
 
 /**
@@ -185,10 +284,17 @@ export function extractMerchant(message: string): string {
     if (match && match[1]) {
       let raw = match[1].trim();
       // Remove VPA handles like @okhdfcbank or @icici
-      raw = raw.replace(/@[a-zA-Z0-9.-]+/g, '').replace(/upi:?/gi, '').trim();
+      raw = raw
+        .replace(/@[a-zA-Z0-9.-]+/g, '')
+        .replace(/upi:?/gi, '')
+        .trim();
       // Strip POS prefixes
       raw = raw.replace(/^pos\s+\d+\s*/i, '').trim();
-      if (raw.length >= 2 && !raw.toLowerCase().includes('account') && !raw.toLowerCase().includes('card')) {
+      if (
+        raw.length >= 2 &&
+        !raw.toLowerCase().includes('account') &&
+        !raw.toLowerCase().includes('card')
+      ) {
         return toTitleCase(raw);
       }
     }
@@ -210,7 +316,10 @@ export function extractMerchant(message: string): string {
 /**
  * Categorizes a merchant and assigns discretionary status.
  */
-export function categorizeMerchant(merchantName: string, rawMessage = ''): {
+export function categorizeMerchant(
+  merchantName: string,
+  rawMessage = ''
+): {
   category: string;
   isDiscretionary: boolean;
 } {
@@ -235,7 +344,9 @@ export function categorizeMerchant(merchantName: string, rawMessage = ''): {
  * Extracts bank / UPI transaction reference number if present.
  */
 export function extractReferenceNumber(message: string): string | null {
-  const refMatch = message.match(/\b(?:ref(?:\s*no\.?|\s*id)?|reference|rrn|txn\s*(?:id|no\.?)|upi\s*ref)(?:\s*[:#]\s*|\s+)([a-zA-Z0-9]{6,20})\b/i);
+  const refMatch = message.match(
+    /\b(?:ref(?:\s*no\.?|\s*id)?|reference|rrn|txn\s*(?:id|no\.?)|upi\s*ref)(?:\s*[:#]\s*|\s+)([a-zA-Z0-9]{6,20})\b/i
+  );
   return refMatch ? refMatch[1] : null;
 }
 
@@ -271,7 +382,7 @@ function sha256Hex(ascii: string): string {
   }
   words[words.length] = (asciiBitLength / maxWord) | 0;
   words[words.length] = asciiBitLength | 0;
-  for (let j = 0; j < words.length; ) {
+  for (let j = 0; j < words.length;) {
     const w = words.slice(j, (j += 16));
     const oldHash = hash.slice(0);
     for (let i = 0; i < 64; i++) {

@@ -20,7 +20,8 @@ import { ingestionApi } from '@/src/services/api';
 export interface PackageCategoryMapping {
   packageName: string;
   appName: string;
-  category: 'Social Media' | 'Entertainment' | 'Productivity' | 'Communication' | 'Utilities' | 'Gaming';
+  category:
+    'Social Media' | 'Entertainment' | 'Productivity' | 'Communication' | 'Utilities' | 'Gaming';
 }
 
 export const KNOWN_PACKAGES: PackageCategoryMapping[] = [
@@ -37,7 +38,11 @@ export const KNOWN_PACKAGES: PackageCategoryMapping[] = [
   { packageName: 'com.google.android.youtube', appName: 'YouTube', category: 'Entertainment' },
   { packageName: 'com.netflix.mediaclient', appName: 'Netflix', category: 'Entertainment' },
   { packageName: 'com.spotify.music', appName: 'Spotify', category: 'Entertainment' },
-  { packageName: 'com.amazon.avod.thirdpartyclient', appName: 'Prime Video', category: 'Entertainment' },
+  {
+    packageName: 'com.amazon.avod.thirdpartyclient',
+    appName: 'Prime Video',
+    category: 'Entertainment',
+  },
   { packageName: 'tv.twitch.android.app', appName: 'Twitch', category: 'Entertainment' },
 
   // Productivity
@@ -52,7 +57,11 @@ export const KNOWN_PACKAGES: PackageCategoryMapping[] = [
   { packageName: 'com.whatsapp', appName: 'WhatsApp', category: 'Communication' },
   { packageName: 'org.telegram.messenger', appName: 'Telegram', category: 'Communication' },
   { packageName: 'org.thoughtcrime.securesms', appName: 'Signal', category: 'Communication' },
-  { packageName: 'com.google.android.apps.messaging', appName: 'Messages', category: 'Communication' },
+  {
+    packageName: 'com.google.android.apps.messaging',
+    appName: 'Messages',
+    category: 'Communication',
+  },
 
   // Utilities
   { packageName: 'com.google.android.apps.maps', appName: 'Google Maps', category: 'Utilities' },
@@ -76,13 +85,23 @@ export function resolvePackageInfo(packageName: string): {
   if (clean.includes('social') || clean.includes('chat') || clean.includes('feed')) {
     return { appName: cleanPackageName(packageName), category: 'Social Media' };
   }
-  if (clean.includes('video') || clean.includes('media') || clean.includes('player') || clean.includes('music')) {
+  if (
+    clean.includes('video') ||
+    clean.includes('media') ||
+    clean.includes('player') ||
+    clean.includes('music')
+  ) {
     return { appName: cleanPackageName(packageName), category: 'Entertainment' };
   }
   if (clean.includes('game') || clean.includes('play')) {
     return { appName: cleanPackageName(packageName), category: 'Gaming' };
   }
-  if (clean.includes('mail') || clean.includes('office') || clean.includes('notes') || clean.includes('work')) {
+  if (
+    clean.includes('mail') ||
+    clean.includes('office') ||
+    clean.includes('notes') ||
+    clean.includes('work')
+  ) {
     return { appName: cleanPackageName(packageName), category: 'Productivity' };
   }
 
@@ -166,12 +185,24 @@ export function generateSimulatedUsageData(targetDate?: string): UsageIngestPayl
   const dateStr = targetDate || new Date().toISOString().slice(0, 10);
 
   const raw = [
-    { packageName: 'com.instagram.android', durationMinutes: 45, startTime: `${dateStr}T13:15:00.000Z` },
-    { packageName: 'com.google.android.youtube', durationMinutes: 60, startTime: `${dateStr}T18:00:00.000Z` },
+    {
+      packageName: 'com.instagram.android',
+      durationMinutes: 45,
+      startTime: `${dateStr}T13:15:00.000Z`,
+    },
+    {
+      packageName: 'com.google.android.youtube',
+      durationMinutes: 60,
+      startTime: `${dateStr}T18:00:00.000Z`,
+    },
     { packageName: 'com.slack', durationMinutes: 90, startTime: `${dateStr}T10:00:00.000Z` },
     { packageName: 'com.whatsapp', durationMinutes: 30, startTime: `${dateStr}T15:30:00.000Z` },
     // Circadian late-night session (23:30)
-    { packageName: 'com.instagram.android', durationMinutes: 35, startTime: `${dateStr}T23:30:00.000Z` },
+    {
+      packageName: 'com.instagram.android',
+      durationMinutes: 35,
+      startTime: `${dateStr}T23:30:00.000Z`,
+    },
   ];
 
   return processRawAppSessions(dateStr, raw, 68);

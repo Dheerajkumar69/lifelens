@@ -63,11 +63,7 @@ export default function CircularProgress({
       </Svg>
 
       {/* Centered children */}
-      {children && (
-        <View style={[styles.children, { width: size, height: size }]}>
-          {children}
-        </View>
-      )}
+      {children && <View style={[styles.children, { width: size, height: size }]}>{children}</View>}
     </View>
   );
 }

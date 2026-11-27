@@ -128,7 +128,9 @@ export default function AnalyticsScreen() {
           <View style={styles.headerTop}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
               <Pressable
-                onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/home'))}
+                onPress={() =>
+                  router.canGoBack() ? router.back() : router.replace('/(tabs)/home')
+                }
                 accessibilityRole="button"
                 accessibilityLabel="Back to Home"
                 hitSlop={8}
@@ -142,20 +144,14 @@ export default function AnalyticsScreen() {
               {TIMEFRAMES.map((tf) => (
                 <Pressable
                   key={tf}
-                  style={[
-                    styles.timeframeBtn,
-                    timeframe === tf && styles.timeframeBtnActive,
-                  ]}
+                  style={[styles.timeframeBtn, timeframe === tf && styles.timeframeBtnActive]}
                   onPress={() => setTimeframe(tf)}
                   accessibilityRole="button"
                   accessibilityLabel={`Timeframe ${tf}`}
                   accessibilityState={{ selected: timeframe === tf }}
                 >
                   <Text
-                    style={[
-                      styles.timeframeText,
-                      timeframe === tf && styles.timeframeTextActive,
-                    ]}
+                    style={[styles.timeframeText, timeframe === tf && styles.timeframeTextActive]}
                   >
                     {tf}
                   </Text>
@@ -209,7 +205,9 @@ export default function AnalyticsScreen() {
               <View style={styles.section}>
                 <View style={styles.sectionTitleRow}>
                   <Text style={styles.sectionTitle}>Correlation Telemetry</Text>
-                  <Text style={styles.sectionSubtitle}>Discovered habit couplings (r-coefficient)</Text>
+                  <Text style={styles.sectionSubtitle}>
+                    Discovered habit couplings (r-coefficient)
+                  </Text>
                 </View>
                 <View style={styles.correlationsList}>
                   {correlations.slice(0, 4).map((c, idx) => (
@@ -221,7 +219,10 @@ export default function AnalyticsScreen() {
                         <View
                           style={[
                             styles.rBadge,
-                            { backgroundColor: c.r > 0 ? 'rgba(0, 212, 170, 0.15)' : 'rgba(255, 99, 109, 0.15)' },
+                            {
+                              backgroundColor:
+                                c.r > 0 ? 'rgba(0, 212, 170, 0.15)' : 'rgba(255, 99, 109, 0.15)',
+                            },
                           ]}
                         >
                           <Text
@@ -266,16 +267,27 @@ export default function AnalyticsScreen() {
                 <View style={styles.diagItem}>
                   <Text style={styles.diagLabel}>Focus Stability</Text>
                   {(() => {
-                    const focusScore = dashboardData?.lifeScore?.productivity != null
-                      ? Math.round(dashboardData.lifeScore.productivity)
-                      : 94;
+                    const focusScore =
+                      dashboardData?.lifeScore?.productivity != null
+                        ? Math.round(dashboardData.lifeScore.productivity)
+                        : 94;
                     const focusClass = getScoreClassification(focusScore);
                     return (
                       <>
-                        <Text style={[styles.diagValue, focusClass.isValid && { color: focusClass.color }]}>
+                        <Text
+                          style={[
+                            styles.diagValue,
+                            focusClass.isValid && { color: focusClass.color },
+                          ]}
+                        >
                           {focusScore}%
                         </Text>
-                        <ScoreBadge score={focusScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+                        <ScoreBadge
+                          score={focusScore}
+                          size="xs"
+                          showScore={false}
+                          style={{ marginVertical: 2 }}
+                        />
                       </>
                     );
                   })()}
@@ -301,7 +313,9 @@ export default function AnalyticsScreen() {
                   <Ionicons name="pulse-outline" size={20} color={colors.red} />
                   <Text style={styles.cardTitle}>Recovery & Biometrics</Text>
                 </View>
-                <View style={[styles.efficiencyBadge, { backgroundColor: 'rgba(66, 215, 122, 0.15)' }]}>
+                <View
+                  style={[styles.efficiencyBadge, { backgroundColor: 'rgba(66, 215, 122, 0.15)' }]}
+                >
                   <Text style={[styles.efficiencyText, { color: colors.green }]}>Active</Text>
                 </View>
               </View>
@@ -310,16 +324,27 @@ export default function AnalyticsScreen() {
                 <View style={styles.diagItem}>
                   <Text style={styles.diagLabel}>Sleep Index</Text>
                   {(() => {
-                    const sleepScore = dashboardData?.lifeScore?.sleep != null
-                      ? Math.round(dashboardData.lifeScore.sleep)
-                      : 85;
+                    const sleepScore =
+                      dashboardData?.lifeScore?.sleep != null
+                        ? Math.round(dashboardData.lifeScore.sleep)
+                        : 85;
                     const sleepClass = getScoreClassification(sleepScore);
                     return (
                       <>
-                        <Text style={[styles.diagValue, sleepClass.isValid && { color: sleepClass.color }]}>
+                        <Text
+                          style={[
+                            styles.diagValue,
+                            sleepClass.isValid && { color: sleepClass.color },
+                          ]}
+                        >
                           {sleepScore}%
                         </Text>
-                        <ScoreBadge score={sleepScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+                        <ScoreBadge
+                          score={sleepScore}
+                          size="xs"
+                          showScore={false}
+                          style={{ marginVertical: 2 }}
+                        />
                       </>
                     );
                   })()}
@@ -328,16 +353,27 @@ export default function AnalyticsScreen() {
                 <View style={styles.diagItem}>
                   <Text style={styles.diagLabel}>Health Index</Text>
                   {(() => {
-                    const healthScore = dashboardData?.lifeScore?.health != null
-                      ? Math.round(dashboardData.lifeScore.health)
-                      : 80;
+                    const healthScore =
+                      dashboardData?.lifeScore?.health != null
+                        ? Math.round(dashboardData.lifeScore.health)
+                        : 80;
                     const healthClass = getScoreClassification(healthScore);
                     return (
                       <>
-                        <Text style={[styles.diagValue, healthClass.isValid && { color: healthClass.color }]}>
+                        <Text
+                          style={[
+                            styles.diagValue,
+                            healthClass.isValid && { color: healthClass.color },
+                          ]}
+                        >
                           {healthScore}%
                         </Text>
-                        <ScoreBadge score={healthScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+                        <ScoreBadge
+                          score={healthScore}
+                          size="xs"
+                          showScore={false}
+                          style={{ marginVertical: 2 }}
+                        />
                       </>
                     );
                   })()}
@@ -346,16 +382,27 @@ export default function AnalyticsScreen() {
                 <View style={styles.diagItem}>
                   <Text style={styles.diagLabel}>Finance Index</Text>
                   {(() => {
-                    const financeScore = dashboardData?.lifeScore?.finance != null
-                      ? Math.round(dashboardData.lifeScore.finance)
-                      : 90;
+                    const financeScore =
+                      dashboardData?.lifeScore?.finance != null
+                        ? Math.round(dashboardData.lifeScore.finance)
+                        : 90;
                     const financeClass = getScoreClassification(financeScore);
                     return (
                       <>
-                        <Text style={[styles.diagValue, financeClass.isValid && { color: financeClass.color }]}>
+                        <Text
+                          style={[
+                            styles.diagValue,
+                            financeClass.isValid && { color: financeClass.color },
+                          ]}
+                        >
                           {financeScore}%
                         </Text>
-                        <ScoreBadge score={financeScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+                        <ScoreBadge
+                          score={financeScore}
+                          size="xs"
+                          showScore={false}
+                          style={{ marginVertical: 2 }}
+                        />
                       </>
                     );
                   })()}

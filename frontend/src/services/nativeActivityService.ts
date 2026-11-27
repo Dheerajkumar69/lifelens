@@ -22,7 +22,7 @@ import type {
 
 export interface ActivityProfile {
   name: string;
-  met: number;          // Metabolic Equivalent of Task
+  met: number; // Metabolic Equivalent of Task
   cadenceStepsPerMin: number;
   category: 'cardio' | 'strength' | 'flexibility' | 'sports';
 }
@@ -35,7 +35,12 @@ export const ACTIVITY_PROFILES: Record<string, ActivityProfile> = {
   strength: { name: 'Strength Training', met: 5.0, cadenceStepsPerMin: 0, category: 'strength' },
   yoga: { name: 'Yoga & Mobility', met: 2.8, cadenceStepsPerMin: 0, category: 'flexibility' },
   swimming: { name: 'Swimming', met: 8.0, cadenceStepsPerMin: 0, category: 'cardio' },
-  sports: { name: 'Sports (Football/Tennis)', met: 7.0, cadenceStepsPerMin: 120, category: 'sports' },
+  sports: {
+    name: 'Sports (Football/Tennis)',
+    met: 7.0,
+    cadenceStepsPerMin: 120,
+    category: 'sports',
+  },
 };
 
 /**
@@ -57,10 +62,7 @@ export function calculateMetCalories(
 /**
  * Estimates steps walked/run from duration and cadence profile.
  */
-export function estimateActivitySteps(
-  activityType: string,
-  durationMinutes: number
-): number {
+export function estimateActivitySteps(activityType: string, durationMinutes: number): number {
   const normalizedKey = activityType.toLowerCase().replace(/[^a-z]/g, '');
   const profile = ACTIVITY_PROFILES[normalizedKey];
   if (!profile || profile.cadenceStepsPerMin <= 0) return 0;
@@ -70,13 +72,13 @@ export function estimateActivitySteps(
 export interface WorkoutInput {
   activityType: string;
   startTime: string; // ISO 8601
-  endTime: string;   // ISO 8601
+  endTime: string; // ISO 8601
   durationMinutes?: number;
   caloriesBurned?: number;
   steps?: number;
   intensity?: 'low' | 'moderate' | 'vigorous';
   notes?: string;
-  dateStr?: string;  // YYYY-MM-DD
+  dateStr?: string; // YYYY-MM-DD
 }
 
 const STORAGE_KEY_PREFIX = '@lifelens_workouts_';
@@ -164,7 +166,9 @@ export async function recordNativeWorkout(input: WorkoutInput): Promise<{
   }
 
   // 2. Cache locally on device
-  const dateStr = input.dateStr || (input.startTime ? input.startTime.split('T')[0] : new Date().toISOString().split('T')[0]);
+  const dateStr =
+    input.dateStr ||
+    (input.startTime ? input.startTime.split('T')[0] : new Date().toISOString().split('T')[0]);
   try {
     const existingRaw = await AsyncStorage.getItem(`${STORAGE_KEY_PREFIX}${dateStr}`);
     const existingList: WorkoutSession[] = existingRaw ? JSON.parse(existingRaw) : [];

@@ -21,6 +21,7 @@
 export {
   // Storage & Client
   TOKEN_STORAGE_KEY,
+  REFRESH_TOKEN_STORAGE_KEY,
   USER_ID_STORAGE_KEY,
   BASE_URL,
   REQUEST_TIMEOUT_MS,
@@ -30,9 +31,15 @@ export {
   setCurrentUserId,
   setAccessToken,
   getAccessToken,
+  setRefreshToken,
+  getRefreshToken,
+  clearSession,
+  refreshAccessToken,
+  authEvents,
   authHeaders,
   handleResponseError,
   fetchWithTimeout,
+  fetchWithAuthRetry,
   apiGet,
   apiGetText,
   apiPost,

@@ -14,9 +14,7 @@ interface CorrelationsProps {
   correlations?: CorrelationItem[];
 }
 
-export default function Correlations({
-  correlations = [],
-}: CorrelationsProps) {
+export default function Correlations({ correlations = [] }: CorrelationsProps) {
   if (correlations.length === 0) {
     return (
       <View style={styles.card}>
@@ -44,12 +42,7 @@ export default function Correlations({
                 { backgroundColor: isPositive ? '#00D4AA20' : '#FF9F4A20' },
               ]}
             >
-              <Text
-                style={[
-                  styles.scoreText,
-                  { color: isPositive ? '#00D4AA' : '#FF9F4A' },
-                ]}
-              >
+              <Text style={[styles.scoreText, { color: isPositive ? '#00D4AA' : '#FF9F4A' }]}>
                 {isPositive ? '+' : ''}
                 {item.score.toFixed(2)}
               </Text>

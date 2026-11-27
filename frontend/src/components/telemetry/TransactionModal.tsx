@@ -17,9 +17,11 @@ import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import { IconButton } from '@/src/components/ui';
 import { telemetryApi } from '@/src/services/api';
+import { getCurrencySymbol } from '@/src/utils/currency';
 
 interface TransactionModalProps {
   visible: boolean;
+  currency?: string;
   onClose: () => void;
   onSuccess?: () => void;
 }
@@ -42,7 +44,7 @@ const SOURCES = [
   { id: 'STATEMENT_CSV', label: 'Bank Statement CSV' },
 ];
 
-export function TransactionModal({ visible, onClose, onSuccess }: TransactionModalProps) {
+export function TransactionModal({ visible, currency = 'INR', onClose, onSuccess }: TransactionModalProps) {
   const [amount, setAmount] = useState('');
   const [merchant, setMerchant] = useState('');
   const [category, setCategory] = useState('Food & Dining');
@@ -95,12 +97,7 @@ export function TransactionModal({ visible, onClose, onSuccess }: TransactionMod
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -125,7 +122,7 @@ export function TransactionModal({ visible, onClose, onSuccess }: TransactionMod
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Amount</Text>
               <View style={styles.amountInputRow}>
-                <Text style={styles.currencySymbol}>₹</Text>
+                <Text style={styles.currencySymbol}>{getCurrencySymbol(currency)}</Text>
                 <TextInput
                   style={styles.amountInput}
                   value={amount}

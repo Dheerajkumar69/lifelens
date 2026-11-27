@@ -14,9 +14,7 @@ interface BehaviouralClustersProps {
   clusters?: Cluster[];
 }
 
-export default function BehaviouralClusters({
-  clusters = [],
-}: BehaviouralClustersProps) {
+export default function BehaviouralClusters({ clusters = [] }: BehaviouralClustersProps) {
   if (clusters.length === 0) {
     return (
       <View style={styles.card}>
@@ -51,9 +49,7 @@ export default function BehaviouralClusters({
             <Text
               style={[
                 styles.badgeText,
-                cluster.active
-                  ? { color: cluster.color }
-                  : { color: colors.textSecondary },
+                cluster.active ? { color: cluster.color } : { color: colors.textSecondary },
               ]}
             >
               {cluster.label}

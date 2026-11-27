@@ -90,7 +90,7 @@ android {
     namespace 'ai.lifelens.app'
     defaultConfig {
         applicationId 'ai.lifelens.app'
-        minSdkVersion rootProject.ext.minSdkVersion
+        minSdkVersion Math.max(rootProject.ext.minSdkVersion as int, 26)
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0.0"

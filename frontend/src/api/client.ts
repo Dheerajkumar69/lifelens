@@ -13,12 +13,16 @@ import { secureStorage } from '@/src/services/secureStore';
 import { offlineSyncService } from '@/src/services/offlineSyncService';
 import { authEvents } from '@/src/services/authEvents';
 import { queryCache } from '@/src/utils/queryCache';
+import { isNativePlatform } from '@/src/utils/platform';
 
 export const TOKEN_STORAGE_KEY = '@lifelens_access_token';
+export const REFRESH_TOKEN_STORAGE_KEY = '@lifelens_refresh_token';
 export const USER_ID_STORAGE_KEY = '@lifelens_user_id';
 
 let _accessToken: string | null = null;
+let _refreshToken: string | null = null;
 let _currentUserId: string | null = null;
+let _refreshPromise: Promise<string | null> | null = null;
 
 export async function setCurrentUserId(userId: string | null): Promise<void> {
   _currentUserId = userId;
@@ -54,6 +58,46 @@ export function getAccessToken(): string | null {
   return _accessToken;
 }
 
+export async function setRefreshToken(token: string | null): Promise<void> {
+  _refreshToken = token;
+  // On Web, the refresh token lives in an HttpOnly cookie; avoid writing it to AsyncStorage/localStorage.
+  if (!isNativePlatform()) {
+    return;
+  }
+  try {
+    if (token) {
+      await secureStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, token);
+    } else {
+      await secureStorage.deleteItem(REFRESH_TOKEN_STORAGE_KEY);
+    }
+  } catch (err) {
+    console.warn('[LifeLens Client] Failed to persist refresh token in secure storage:', err);
+  }
+}
+
+export function getRefreshToken(): string | null {
+  return _refreshToken;
+}
+
+export { authEvents };
+
+export async function clearSession(): Promise<void> {
+  _accessToken = null;
+  _refreshToken = null;
+  _currentUserId = null;
+  try {
+    await secureStorage.deleteItem(TOKEN_STORAGE_KEY);
+    await secureStorage.deleteItem(USER_ID_STORAGE_KEY);
+    if (isNativePlatform()) {
+      await secureStorage.deleteItem(REFRESH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore secure storage deletion errors on teardown
+  }
+  queryCache.invalidate();
+  authEvents.notifyUnauthorized();
+}
+
 export const REQUEST_TIMEOUT_MS = 8000;
 
 export function getBaseUrl(): string {
@@ -66,19 +110,15 @@ export function setBaseUrl(url: string): void {
 
 export const BASE_URL = CONFIG.API_URL;
 
-export async function handleResponseError(method: string, path: string, res: Response): Promise<never> {
+export async function handleResponseError(
+  method: string,
+  path: string,
+  res: Response
+): Promise<never> {
   // Global 401 Session Interceptor: automatically tear down session and broadcast event
+  // (reached only after refresh attempt has failed or been skipped for auth endpoints)
   if (res.status === 401) {
-    _accessToken = null;
-    _currentUserId = null;
-    try {
-      await secureStorage.deleteItem(TOKEN_STORAGE_KEY);
-      await secureStorage.deleteItem(USER_ID_STORAGE_KEY);
-    } catch {
-      // Ignore secure storage deletion errors on 401 teardown
-    }
-    queryCache.invalidate();
-    authEvents.notifyUnauthorized();
+    await clearSession();
   }
 
   let errorDetail = '';
@@ -102,6 +142,87 @@ export async function handleResponseError(method: string, path: string, res: Res
     ? `${method} ${path} failed (${res.status}): ${errorDetail}`
     : `${method} ${path} failed: ${res.status} ${res.statusText}`;
   throw new Error(message);
+}
+
+const AUTH_LIFECYCLE_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+]);
+
+function isAuthLifecyclePath(path: string): boolean {
+  const cleanPath = path.split('?')[0];
+  return AUTH_LIFECYCLE_PATHS.has(cleanPath);
+}
+
+/**
+ * Single-flight refresh token exchange.
+ * Deduplicates concurrent 401s so only one POST /api/auth/refresh request is sent.
+ * Returns the new access token on success, or null if refresh credentials are invalid/missing.
+ * Throws on network/timeout errors so offline mode does not wipe local credentials.
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  if (_refreshPromise) {
+    return _refreshPromise;
+  }
+
+  _refreshPromise = (async () => {
+    let tokenToSend = _refreshToken;
+    if (isNativePlatform() && !tokenToSend) {
+      try {
+        tokenToSend = await secureStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+        if (tokenToSend) {
+          _refreshToken = tokenToSend;
+        }
+      } catch {
+        // Ignore storage read errors
+      }
+    }
+
+    // On native platforms there is no browser cookie jar, so a stored refresh token is required.
+    if (isNativePlatform() && !tokenToSend) {
+      return null;
+    }
+
+    const res = await fetchWithTimeout(`${getBaseUrl()}/api/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(tokenToSend ? { refresh_token: tokenToSend } : {}),
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      return null;
+    }
+    if (!res.ok) {
+      throw new Error(`Token refresh failed (${res.status})`);
+    }
+
+    const data = (await res.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      user_id?: string;
+    };
+    if (!data.access_token) {
+      return null;
+    }
+
+    await setAccessToken(data.access_token);
+    if (data.refresh_token) {
+      await setRefreshToken(data.refresh_token);
+    }
+    if (data.user_id) {
+      await setCurrentUserId(data.user_id);
+    }
+    return data.access_token;
+  })().finally(() => {
+    _refreshPromise = null;
+  });
+
+  return _refreshPromise;
 }
 
 export async function fetchWithTimeout(
@@ -129,20 +250,51 @@ export function authHeaders(extra?: Record<string, string>): Record<string, stri
   return headers;
 }
 
+export async function fetchWithAuthRetry(
+  path: string,
+  buildOptions: (headers: Record<string, string>) => RequestInit,
+  options?: { extraHeaders?: Record<string, string>; omitContentType?: boolean; timeoutMs?: number }
+): Promise<Response> {
+  const buildHeaders = () => {
+    if (options?.omitContentType) {
+      const h: Record<string, string> = { ...(options.extraHeaders || {}) };
+      if (_accessToken) h['Authorization'] = `Bearer ${_accessToken}`;
+      return h;
+    }
+    return authHeaders(options?.extraHeaders);
+  };
+
+  const url = `${getBaseUrl()}${path}`;
+  const timeoutMs = options?.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const res = await fetchWithTimeout(url, buildOptions(buildHeaders()), timeoutMs);
+
+  if (res.status === 401 && !isAuthLifecyclePath(path)) {
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      return fetchWithTimeout(url, buildOptions(buildHeaders()), timeoutMs);
+    }
+  }
+  return res;
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetchWithTimeout(`${getBaseUrl()}${path}`, {
+  const res = await fetchWithAuthRetry(path, (headers) => ({
     method: 'GET',
-    headers: authHeaders(),
-  });
+    headers,
+  }));
   if (!res.ok) await handleResponseError('GET', path, res);
   return res.json() as Promise<T>;
 }
 
 export async function apiGetText(path: string): Promise<string> {
-  const res = await fetchWithTimeout(`${getBaseUrl()}${path}`, {
-    method: 'GET',
-    headers: authHeaders({ Accept: 'text/html, text/plain, */*' }),
-  });
+  const res = await fetchWithAuthRetry(
+    path,
+    (headers) => ({
+      method: 'GET',
+      headers,
+    }),
+    { extraHeaders: { Accept: 'text/html, text/plain, */*' } }
+  );
   if (!res.ok) await handleResponseError('GET', path, res);
   return res.text();
 }
@@ -153,15 +305,19 @@ export async function apiPost<T>(path: string, body: unknown, formEncoded = fals
     const queued = await offlineSyncService.enqueueMutation(path, 'POST', body, _currentUserId);
     return { queued: true, mutationId: queued.id, optimistic: true } as unknown as T;
   }
-  const headers: Record<string, string> = formEncoded
-    ? { 'Content-Type': 'application/x-www-form-urlencoded' }
-    : authHeaders();
   try {
-    const res = await fetchWithTimeout(`${getBaseUrl()}${path}`, {
-      method: 'POST',
-      headers,
-      body: formEncoded ? (body as string) : JSON.stringify(body),
-    });
+    const res = await fetchWithAuthRetry(
+      path,
+      (headers) => ({
+        method: 'POST',
+        credentials: isAuth ? 'include' : undefined,
+        headers,
+        body: formEncoded ? (body as string) : JSON.stringify(body),
+      }),
+      formEncoded
+        ? { extraHeaders: { 'Content-Type': 'application/x-www-form-urlencoded' }, omitContentType: true }
+        : undefined
+    );
     if (!res.ok) await handleResponseError('POST', path, res);
     return res.json() as Promise<T>;
   } catch (err: unknown) {
@@ -182,13 +338,15 @@ export async function apiPost<T>(path: string, body: unknown, formEncoded = fals
 }
 
 export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (_accessToken) headers['Authorization'] = `Bearer ${_accessToken}`;
-  const res = await fetchWithTimeout(`${getBaseUrl()}${path}`, {
-    method: 'POST',
-    headers,
-    body: formData,
-  });
+  const res = await fetchWithAuthRetry(
+    path,
+    (headers) => ({
+      method: 'POST',
+      headers,
+      body: formData,
+    }),
+    { omitContentType: true }
+  );
   if (!res.ok) await handleResponseError('POST', path, res);
   return res.json() as Promise<T>;
 }
@@ -200,11 +358,11 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
     return { queued: true, mutationId: queued.id, optimistic: true } as unknown as T;
   }
   try {
-    const res = await fetchWithTimeout(`${getBaseUrl()}${path}`, {
+    const res = await fetchWithAuthRetry(path, (headers) => ({
       method: 'PUT',
-      headers: authHeaders(),
+      headers,
       body: JSON.stringify(body),
-    });
+    }));
     if (!res.ok) await handleResponseError('PUT', path, res);
     return res.json() as Promise<T>;
   } catch (err: unknown) {
@@ -224,16 +382,26 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
   }
 }
 
+export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetchWithAuthRetry(path, (headers) => ({
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(body),
+  }));
+  if (!res.ok) await handleResponseError('PATCH', path, res);
+  return res.json() as Promise<T>;
+}
+
 export async function apiDelete(path: string): Promise<void> {
   if (!offlineSyncService.isOnline()) {
     await offlineSyncService.enqueueMutation(path, 'DELETE', {}, _currentUserId);
     return;
   }
   try {
-    const res = await fetchWithTimeout(`${getBaseUrl()}${path}`, {
+    const res = await fetchWithAuthRetry(path, (headers) => ({
       method: 'DELETE',
-      headers: authHeaders(),
-    });
+      headers,
+    }));
     if (!res.ok) await handleResponseError('DELETE', path, res);
   } catch (err: unknown) {
     if (

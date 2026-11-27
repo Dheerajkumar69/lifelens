@@ -72,11 +72,7 @@ export const ConnectorCard: React.FC<ConnectorCardProps> = ({
         </View>
 
         {onPressSync && isEnabled ? (
-          <TouchableOpacity
-            style={styles.syncBtn}
-            onPress={onPressSync}
-            disabled={isSyncing}
-          >
+          <TouchableOpacity style={styles.syncBtn} onPress={onPressSync} disabled={isSyncing}>
             <Ionicons
               name={isSyncing ? 'sync' : 'refresh-outline'}
               size={14}

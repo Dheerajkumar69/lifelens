@@ -14,6 +14,7 @@ from app.models.telemetry import (
     WorkoutSession,
 )
 from app.models.daily_entry import DailyEntry
+from app.models.user import User
 from app.utils.date_utils import ensure_utc, utc_date
 from app.schemas.telemetry import (
     TransactionCreate,
@@ -244,6 +245,18 @@ async def get_transaction_summary(
     projected_eom_spend = round(daily_burn_rate * total_days_in_month, 2)
 
     monthly_budget = 35000.0
+    currency = "INR"
+    try:
+        user_res = await db.execute(select(User).where(User.id == uid))
+        user_obj = user_res.scalar_one_or_none()
+        if user_obj:
+            if getattr(user_obj, "monthly_budget", None):
+                monthly_budget = float(user_obj.monthly_budget)
+            if getattr(user_obj, "currency", None):
+                currency = str(user_obj.currency).upper()
+    except Exception:
+        pass
+
     budget_remaining = round(max(0.0, monthly_budget - total_spend), 2)
 
     if total_spend > monthly_budget:
@@ -266,6 +279,7 @@ async def get_transaction_summary(
         daily_burn_rate=daily_burn_rate,
         projected_eom_spend=projected_eom_spend,
         monthly_budget=monthly_budget,
+        currency=currency,
         budget_remaining=budget_remaining,
         budget_run_rate_status=budget_status,
     )

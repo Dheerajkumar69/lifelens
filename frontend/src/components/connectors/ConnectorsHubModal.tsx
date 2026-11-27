@@ -25,7 +25,13 @@ import {
   getLastSyncTimestamp,
   SyncAllSummary,
 } from '@/src/services/connectorManager';
-import { syncHealthMetrics } from '@/src/services/healthSyncService';
+import { syncHealthMetrics, syncHealthConnectRange } from '@/src/services/healthSyncService';
+import {
+  getHealthConnectStatus,
+  requestHealthConnectPermissions,
+  openHealthConnectAppSettings,
+  type HealthConnectStatusInfo,
+} from '@/src/services/healthConnectBridge';
 import { syncDeviceUsage } from '@/src/services/deviceUsageService';
 import { uploadAndIngestStatement } from '@/src/services/statementParserService';
 import { ingestionApi, syncOfflineMutations } from '@/src/services/api';
@@ -83,6 +89,11 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
   const [importingStatement, setImportingStatement] = useState(false);
   const [webhookModalVisible, setWebhookModalVisible] = useState(false);
   const [testingWebhook, setTestingWebhook] = useState(false);
+  const [healthConnectModalVisible, setHealthConnectModalVisible] = useState(false);
+  const [hcStatus, setHcStatus] = useState<HealthConnectStatusInfo | null>(null);
+  const [hcDays, setHcDays] = useState<1 | 7 | 30>(7);
+  const [hcGoogleFitOnly, setHcGoogleFitOnly] = useState(true);
+  const [hcSyncing, setHcSyncing] = useState(false);
   const [recentLogs, setRecentLogs] = useState<string[]>([]);
 
   useEffect(() => {
@@ -108,9 +119,7 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
   const handleToggle = async (type: string, isEnabled: boolean) => {
     try {
       const updated = await toggleConnector(type as DataConnectorType, isEnabled);
-      setConnectors((prev) =>
-        prev.map((c) => (c.connector_type === type ? updated : c))
-      );
+      setConnectors((prev) => prev.map((c) => (c.connector_type === type ? updated : c)));
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to update connector status';
       Alert.alert('Error', msg);
@@ -165,6 +174,51 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
       Alert.alert('Health Sync Unavailable', msg);
     } finally {
       setSyncingKey(null);
+    }
+  };
+
+  const openHealthConnectModal = async () => {
+    setHealthConnectModalVisible(true);
+    const statusInfo = await getHealthConnectStatus();
+    setHcStatus(statusInfo);
+  };
+
+  const handleGrantHealthConnect = async () => {
+    try {
+      const res = await requestHealthConnectPermissions();
+      const statusInfo = await getHealthConnectStatus();
+      setHcStatus(statusInfo);
+      Alert.alert(res.granted ? 'Permissions Granted' : 'Permissions Notice', res.message);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Could not request Health Connect permissions.';
+      Alert.alert('Health Connect Unavailable', msg);
+    }
+  };
+
+  const handleLoadFromHealthConnect = async () => {
+    setHcSyncing(true);
+    try {
+      const res = await syncHealthConnectRange({
+        days: hcDays,
+        googleFitOnly: hcGoogleFitOnly,
+      });
+      const sourceLabel = hcGoogleFitOnly ? 'Google Fit via Health Connect' : 'Health Connect';
+      setRecentLogs((prev) => [
+        `Loaded ${res.daily_entries_updated} day(s) from ${sourceLabel} (${res.records_ingested} records) • Just now`,
+        ...prev.slice(0, 4),
+      ]);
+      await loadConnectors();
+      if (onSyncComplete) onSyncComplete();
+      setHealthConnectModalVisible(false);
+      Alert.alert(
+        'Health Connect Sync Complete',
+        `Loaded ${res.daily_entries_updated} day(s) from ${sourceLabel}. (${res.records_deduplicated} duplicate sleep intervals skipped).`
+      );
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Failed to load data from Health Connect.';
+      Alert.alert('Health Connect Sync', msg);
+    } finally {
+      setHcSyncing(false);
     }
   };
 
@@ -330,7 +384,10 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
           />
         </View>
 
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
           {/* Master Sync Banner */}
           <View style={styles.syncBanner}>
             <View style={styles.syncBannerLeft}>
@@ -362,16 +419,23 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
             <Ionicons name="shield-checkmark" size={20} color="#2D5016" />
             <Text style={styles.privacyText}>
               <Text style={styles.privacyBold}>100% On-Device Privacy: </Text>
-              Zero raw SMS texts, passwords, or personal messages ever leave your phone. Only sanitized amounts & merchant tags are ingested.
+              Zero raw SMS texts, passwords, or personal messages ever leave your phone. Only
+              sanitized amounts & merchant tags are ingested.
             </Text>
           </View>
 
           {/* Standalone Autonomy Pill */}
-          <View style={[styles.privacyCard, { backgroundColor: '#EFF5FA', borderColor: '#D0E4F5' }]}>
+          <View
+            style={[styles.privacyCard, { backgroundColor: '#EFF5FA', borderColor: '#D0E4F5' }]}
+          >
             <Ionicons name="hardware-chip-outline" size={20} color={colors.darkButton} />
             <Text style={[styles.privacyText, { color: '#1E3A8A' }]}>
-              <Text style={[styles.privacyBold, { color: colors.darkButton }]}>Zero 3rd-Party Requirement: </Text>
-              LifeLens features native on-device trackers for Sleep Stages, Circadian Drift, Workouts, Screen Unlocks, Deep Work, and Expenses — fully functional without Google Fit or Apple Health.
+              <Text style={[styles.privacyBold, { color: colors.darkButton }]}>
+                Zero 3rd-Party Requirement:{' '}
+              </Text>
+              LifeLens features native on-device trackers for Sleep Stages, Circadian Drift,
+              Workouts, Screen Unlocks, Deep Work, and Expenses — fully functional without Google
+              Fit or Apple Health.
             </Text>
           </View>
 
@@ -396,13 +460,27 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
                 isSyncing={syncingKey === 'native'}
               />
 
-              {/* 1. HealthKit / Health Connect */}
+              {/* 1. Android Health Connect (Google Fit) */}
               <ConnectorCard
-                title="Apple Health / Health Connect"
+                title="Health Connect (Google Fit)"
+                subtitle="Load steps, sleep stages, workouts, calories & resting HR from Google Fit via Health Connect"
+                iconName="fitness"
+                iconColor="#15803D"
+                badgeText="Android"
+                connector={getConnector('GOOGLE_HEALTH_CONNECT')}
+                isEnabled={isEnabled('GOOGLE_HEALTH_CONNECT')}
+                onToggle={(val) => handleToggle('GOOGLE_HEALTH_CONNECT', val)}
+                onPressSync={openHealthConnectModal}
+                isSyncing={hcSyncing}
+              />
+
+              {/* 2. Apple HealthKit */}
+              <ConnectorCard
+                title="Apple Health"
                 subtitle="Sleep stages (Core, Deep, REM), steps, active minutes & resting heart rate"
                 iconName="heart"
                 iconColor="#FF4757"
-                badgeText="iOS / Android"
+                badgeText="iOS"
                 connector={getConnector('APPLE_HEALTH')}
                 isEnabled={isEnabled('APPLE_HEALTH')}
                 onToggle={(val) => handleToggle('APPLE_HEALTH', val)}
@@ -455,9 +533,9 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
           <Text style={[styles.sectionHeader, { marginTop: 24 }]}>EXTERNAL HEALTH APPS</Text>
           <View style={styles.externalCard}>
             <Text style={styles.externalNote}>
-              HealthKit, Health Connect and Google Fit need a native build with the matching
-              bridge. This Expo Go build cannot read or write them, so it will not pretend to
-              sync. The built-in LifeLens tracker above is the working alternative.
+              HealthKit, Health Connect and Google Fit need a native build with the matching bridge.
+              This Expo Go build cannot read or write them, so it will not pretend to sync. The
+              built-in LifeLens tracker above is the working alternative.
             </Text>
             {EXTERNAL_PROVIDERS.map((provider) => (
               <TouchableOpacity
@@ -498,7 +576,9 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
               accessibilityLabel="Configure Fintech Webhooks"
             >
               <Ionicons name="globe-outline" size={16} color="#1D4ED8" />
-              <Text style={[styles.uploadStatementText, { color: '#1D4ED8' }]}>Fintech Webhook</Text>
+              <Text style={[styles.uploadStatementText, { color: '#1D4ED8' }]}>
+                Fintech Webhook
+              </Text>
             </TouchableOpacity>
           </View>
 
@@ -507,7 +587,12 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
           <View style={styles.auditLogCard}>
             {recentLogs.length === 0 ? (
               <View style={styles.logRow}>
-                <Ionicons name="time-outline" size={16} color={colors.secondaryText} style={{ marginTop: 2 }} />
+                <Ionicons
+                  name="time-outline"
+                  size={16}
+                  color={colors.secondaryText}
+                  style={{ marginTop: 2 }}
+                />
                 <Text style={styles.logText}>No sync activity yet.</Text>
               </View>
             ) : (
@@ -519,13 +604,202 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
                     index === recentLogs.length - 1 && { borderBottomWidth: 0 },
                   ]}
                 >
-                  <Ionicons name="checkmark-circle" size={16} color="#2E7D32" style={{ marginTop: 2 }} />
+                  <Ionicons
+                    name="checkmark-circle"
+                    size={16}
+                    color="#2E7D32"
+                    style={{ marginTop: 2 }}
+                  />
                   <Text style={styles.logText}>{log}</Text>
                 </View>
               ))
             )}
           </View>
         </ScrollView>
+
+        {/* Health Connect / Google Fit Loader Modal */}
+        <Modal
+          visible={healthConnectModalVisible}
+          animationType="fade"
+          transparent
+          onRequestClose={() => setHealthConnectModalVisible(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.statementModalCard}>
+              <View style={styles.modalHeaderRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="fitness" size={18} color="#15803D" />
+                  <Text style={styles.modalTitle}>Health Connect & Google Fit</Text>
+                </View>
+                <IconButton
+                  icon="close"
+                  size={18}
+                  onPress={() => setHealthConnectModalVisible(false)}
+                  accessibilityLabel="Close Health Connect modal"
+                />
+              </View>
+              <Text style={styles.modalSubtitle}>
+                Load your Google Fit steps, sleep stages, workouts, calories, and resting heart rate
+                synced via Android Health Connect.
+              </Text>
+
+              <View
+                style={{
+                  backgroundColor: colors.secondary,
+                  padding: 12,
+                  borderRadius: radius.md,
+                  marginBottom: 12,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: colors.secondaryText,
+                    marginBottom: 4,
+                  }}
+                >
+                  DEVICE STATUS
+                </Text>
+                <Text style={{ fontSize: 12, color: colors.primaryText, lineHeight: 17 }}>
+                  {hcStatus?.message || 'Checking Health Connect availability...'}
+                </Text>
+              </View>
+
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '700',
+                  color: colors.secondaryText,
+                  marginBottom: 6,
+                }}
+              >
+                DATE RANGE TO LOAD
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                {([1, 7, 30] as const).map((d) => {
+                  const active = hcDays === d;
+                  return (
+                    <TouchableOpacity
+                      key={d}
+                      onPress={() => setHcDays(d)}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 8,
+                        borderRadius: radius.md,
+                        borderWidth: 1,
+                        borderColor: active ? colors.darkButton : colors.border,
+                        backgroundColor: active ? colors.darkButton : colors.surface,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: active ? '#FFFFFF' : colors.primaryText,
+                        }}
+                      >
+                        {d === 1 ? 'Today' : `Last ${d} Days`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <TouchableOpacity
+                onPress={() => setHcGoogleFitOnly((prev) => !prev)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: colors.secondary,
+                  padding: 12,
+                  borderRadius: radius.md,
+                  marginBottom: 14,
+                }}
+              >
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.primaryText }}>
+                    Google Fit data only
+                  </Text>
+                  <Text style={{ fontSize: 11, color: colors.secondaryText, marginTop: 2 }}>
+                    {hcGoogleFitOnly
+                      ? 'Filtering to com.google.android.apps.fitness'
+                      : 'Reading all Health Connect apps'}
+                  </Text>
+                </View>
+                <Ionicons
+                  name={hcGoogleFitOnly ? 'checkbox' : 'square-outline'}
+                  size={20}
+                  color={hcGoogleFitOnly ? '#15803D' : colors.textMuted}
+                />
+              </TouchableOpacity>
+
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                <TouchableOpacity
+                  onPress={handleGrantHealthConnect}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 9,
+                    borderRadius: radius.md,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primaryText }}>
+                    Grant Permissions
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    openHealthConnectAppSettings().then((opened) => {
+                      if (!opened) {
+                        Linking.openURL(
+                          'https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata'
+                        ).catch(() => {});
+                      }
+                    });
+                  }}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 9,
+                    borderRadius: radius.md,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primaryText }}>
+                    HC Settings
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.modalActionRow}>
+                <TouchableOpacity
+                  style={styles.sampleBtn}
+                  onPress={() => setHealthConnectModalVisible(false)}
+                >
+                  <Text style={styles.sampleBtnText}>Cancel</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.importBtn, { backgroundColor: '#15803D' }]}
+                  onPress={handleLoadFromHealthConnect}
+                  disabled={hcSyncing}
+                >
+                  {hcSyncing ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.importBtnText}>Load Health Data</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
 
         {/* CSV Statement Import Sub-Modal */}
         <Modal
@@ -546,7 +820,8 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
                 />
               </View>
               <Text style={styles.modalSubtitle}>
-                Paste bank CSV statement rows (supports HDFC, SBI, ICICI, Chase, and generic formats):
+                Paste bank CSV statement rows (supports HDFC, SBI, ICICI, Chase, and generic
+                formats):
               </Text>
 
               <TextInput
@@ -607,26 +882,58 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
                 />
               </View>
               <Text style={styles.modalSubtitle}>
-                Stream real-time debit alerts & transactions directly from Plaid, Finvu Account Aggregator, or Zapier:
+                Stream real-time debit alerts & transactions directly from Plaid, Finvu Account
+                Aggregator, or Zapier:
               </Text>
 
-              <View style={{ backgroundColor: colors.secondary, padding: 12, borderRadius: radius.md, marginBottom: 12 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.secondaryText, marginBottom: 4 }}>
+              <View
+                style={{
+                  backgroundColor: colors.secondary,
+                  padding: 12,
+                  borderRadius: radius.md,
+                  marginBottom: 12,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: colors.secondaryText,
+                    marginBottom: 4,
+                  }}
+                >
                   INCOMING WEBHOOK URL
                 </Text>
-                <Text style={{ fontSize: 12, fontFamily: 'monospace', color: colors.primaryText }} selectable>
+                <Text
+                  style={{ fontSize: 12, fontFamily: 'monospace', color: colors.primaryText }}
+                  selectable
+                >
                   {CONFIG.API_URL}/api/ingestion/financial/webhook
                 </Text>
               </View>
 
-              <View style={{ backgroundColor: colors.secondary, padding: 12, borderRadius: radius.md, marginBottom: 14 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.secondaryText, marginBottom: 4 }}>
+              <View
+                style={{
+                  backgroundColor: colors.secondary,
+                  padding: 12,
+                  borderRadius: radius.md,
+                  marginBottom: 14,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: '700',
+                    color: colors.secondaryText,
+                    marginBottom: 4,
+                  }}
+                >
                   REQUIRED HEADERS & HMAC SIGNATURE
                 </Text>
                 <Text style={{ fontSize: 11, color: colors.secondaryText, lineHeight: 16 }}>
-                  • Content-Type: application/json{'\n'}
-                  • X-Webhook-Signature: HMAC-SHA256 (optional in development){'\n'}
-                  • Payload provider: &quot;PLAID&quot; | &quot;FINVU&quot; | &quot;OPEN_BANKING&quot;
+                  • Content-Type: application/json{'\n'}• X-Webhook-Signature: HMAC-SHA256 (optional
+                  in development){'\n'}• Payload provider: &quot;PLAID&quot; | &quot;FINVU&quot; |
+                  &quot;OPEN_BANKING&quot;
                 </Text>
               </View>
 
@@ -634,7 +941,10 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
                 <TouchableOpacity
                   style={[styles.sampleBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}
                   onPress={() => {
-                    Alert.alert('Webhook Docs', `Endpoint accepts standard transaction JSON with merchant_name, amount, date, and category. Transactions automatically merge into daily_spend telemetry.`);
+                    Alert.alert(
+                      'Webhook Docs',
+                      `Endpoint accepts standard transaction JSON with merchant_name, amount, date, and category. Transactions automatically merge into daily_spend telemetry.`
+                    );
                   }}
                 >
                   <Ionicons name="information-circle-outline" size={14} color={colors.darkButton} />

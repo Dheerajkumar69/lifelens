@@ -32,7 +32,10 @@ export function getExpoDevServerHost(): string | null {
     if (typeof rawUri === 'string' && rawUri.length > 0) {
       // Clean scheme and paths: e.g. "exp://10.1.12.79:8081" or "10.1.12.79:8081" -> "10.1.12.79"
       const withoutScheme = rawUri.replace(/^[a-z]+:\/\//i, '');
-      const host = withoutScheme.split(':')[0].replace(/[/\\]+.*$/, '').trim();
+      const host = withoutScheme
+        .split(':')[0]
+        .replace(/[/\\]+.*$/, '')
+        .trim();
       if (host && host !== 'localhost' && host !== '127.0.0.1') {
         return host;
       }
@@ -68,9 +71,7 @@ export function resolveApiUrl(): string {
 
   // 2. Explicit non-loopback configured IP (e.g. standalone app or custom IP)
   const isLoopback =
-    !configured ||
-    configured.includes('localhost') ||
-    configured.includes('127.0.0.1');
+    !configured || configured.includes('localhost') || configured.includes('127.0.0.1');
 
   if (configured && !isLoopback) {
     return configured.replace(/\/+$/, '');

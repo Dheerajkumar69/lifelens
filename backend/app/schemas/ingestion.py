@@ -32,6 +32,11 @@ class HealthIngestPayload(BaseModel):
         "APPLE_HEALTH",
         description="APPLE_HEALTH | GOOGLE_HEALTH_CONNECT | NATIVE | MANUAL",
     )
+    source_app: Optional[str] = Field(
+        None,
+        max_length=120,
+        description="Optional originating app/package (e.g. com.google.android.apps.fitness)",
+    )
     # Every metric is optional so a step-only pedometer sync cannot zero out
     # sleep, and a sleep-only sync cannot zero out steps.
     sleep_hours: Optional[float] = Field(None, ge=0.0, le=24.0, description="Total sleep hours (0 - 24)")
@@ -43,6 +48,10 @@ class HealthIngestPayload(BaseModel):
     calories_burned: Optional[int] = Field(None, ge=0, le=20_000, description="Active or total calories burned")
     resting_heart_rate: Optional[float] = Field(None, ge=30.0, le=220.0, description="Resting heart rate in bpm")
     auto_merge_daily_entry: bool = Field(True, description="Automatically merge metrics into DailyEntry")
+
+
+class HealthBatchIngestPayload(BaseModel):
+    records: list[HealthIngestPayload] = Field(..., min_length=1, max_length=90)
 
 
 class UsageSessionItem(BaseModel):

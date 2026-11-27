@@ -6,15 +6,15 @@
  *   import { colors, typography, spacing, radius, shadows } from '@/src/theme';
  */
 
-export { colors }         from './colors';
-export type { ColorToken }  from './colors';
+export { colors } from './colors';
+export type { ColorToken } from './colors';
 
-export { spacing }        from './spacing';
+export { spacing } from './spacing';
 export type { SpacingToken } from './spacing';
 
-export { typography }     from './typography';
+export { typography } from './typography';
 
-export { radius }         from './radius';
+export { radius } from './radius';
 export type { RadiusToken } from './radius';
 
-export { shadows }        from './shadows';
+export { shadows } from './shadows';

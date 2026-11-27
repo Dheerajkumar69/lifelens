@@ -39,7 +39,9 @@ export default function InsightsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showExperimentModal, setShowExperimentModal] = useState(false);
-  const [experimentInitialData, setExperimentInitialData] = useState<Partial<ExperimentCreate> | undefined>(undefined);
+  const [experimentInitialData, setExperimentInitialData] = useState<
+    Partial<ExperimentCreate> | undefined
+  >(undefined);
   const [showHubModal, setShowHubModal] = useState(false);
   const [showEvalModal, setShowEvalModal] = useState(false);
   const [selectedEvalId, setSelectedEvalId] = useState<string | null>(null);
@@ -141,10 +143,7 @@ export default function InsightsScreen() {
             {/* Life Score Hero */}
             {data.lifeScore && (
               <View style={styles.section}>
-                <LifeScoreHero
-                  score={data.lifeScore.overall}
-                  change={data.lifeScore.change}
-                />
+                <LifeScoreHero score={data.lifeScore.overall} change={data.lifeScore.change} />
               </View>
             )}
 
@@ -196,7 +195,8 @@ export default function InsightsScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.bannerTitle}>Launch an N-of-1 Clinical Trial</Text>
                     <Text style={styles.bannerSub}>
-                      Browse scientifically vetted protocols (e.g. 10 PM Screen Curfew, Cold Shower) to test what truly moves your Life Score.
+                      Browse scientifically vetted protocols (e.g. 10 PM Screen Curfew, Cold Shower)
+                      to test what truly moves your Life Score.
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />

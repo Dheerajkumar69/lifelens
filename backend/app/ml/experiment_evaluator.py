@@ -154,6 +154,9 @@ def compute_welch_ttest(
     if n1 < 2 or n2 < 2:
         return 0.0, 1.0
 
+    if s1_sq == 0.0 and s2_sq == 0.0:
+        return (0.0, 1.0) if m1 == m2 else (5.0 if m2 > m1 else -5.0, 0.01)
+
     # Try scipy if available
     try:
         from scipy import stats
@@ -352,6 +355,9 @@ EXPERIMENT_TEMPLATES = [
         "target_metric": "sleep_hours",
         "desired_direction": "INCREASE",
         "duration_days": 7,
+        "difficulty": "Moderate",
+        "estimated_time_commitment": "60 min screen-free / night",
+        "what_it_tracks": "Total sleep duration (hrs) & daily bedtime adherence against your 14-day baseline",
         "intervention_rule": "No smartphone, tablet, or laptop screens within 60 minutes of bedtime",
         "hypothesis": "Eliminating blue light and cognitive stimulation before bed will increase sleep duration and quality",
         "scientific_rationale": "Short-wavelength light suppresses melatonin secretion by up to 50%, delaying sleep onset latency.",
@@ -364,6 +370,9 @@ EXPERIMENT_TEMPLATES = [
         "target_metric": "deep_work_hours",
         "desired_direction": "INCREASE",
         "duration_days": 7,
+        "difficulty": "Moderate",
+        "estimated_time_commitment": "90 min / morning",
+        "what_it_tracks": "Daily deep work hours & daily adherence compared to your prior 14-day average",
         "intervention_rule": "Dedicate the first 90 minutes of the workday to a single primary task with notifications silenced",
         "hypothesis": "Protecting peak morning executive function will increase deep work output and focus depth",
         "scientific_rationale": "Prefrontal cortex glucose and alertness peak 1-2 hours after waking before decision fatigue sets in.",
@@ -376,6 +385,9 @@ EXPERIMENT_TEMPLATES = [
         "target_metric": "steps",
         "desired_direction": "INCREASE",
         "duration_days": 7,
+        "difficulty": "Easy",
+        "estimated_time_commitment": "20 min / evening",
+        "what_it_tracks": "Daily step count & walk adherence vs. your 14-day pre-experiment step baseline",
         "intervention_rule": "Take a 20-minute brisk walk outdoors within 1 hour of completing dinner",
         "hypothesis": "Postprandial light movement will boost daily step counts and improve nocturnal sleep efficiency",
         "scientific_rationale": "Light post-meal ambulation attenuates glycemic spikes by 17% and activates parasympathetic tone.",
@@ -388,6 +400,9 @@ EXPERIMENT_TEMPLATES = [
         "target_metric": "daily_spend",
         "desired_direction": "DECREASE",
         "duration_days": 7,
+        "difficulty": "Moderate",
+        "estimated_time_commitment": "5 min / day check-in",
+        "what_it_tracks": "Daily spend ($) & impulse-pause adherence vs. your 14-day spending baseline",
         "intervention_rule": "Zero impulse online shopping or food delivery orders from Monday through Thursday",
         "hypothesis": "Eliminating impulse ordering on weekdays will cut weekly spending without reducing life satisfaction",
         "scientific_rationale": "Impulse delivery purchases occur primarily as compensatory stress responses between 18:00 and 22:00.",
@@ -400,6 +415,9 @@ EXPERIMENT_TEMPLATES = [
         "target_metric": "screen_time_hours",
         "desired_direction": "DECREASE",
         "duration_days": 7,
+        "difficulty": "Challenging",
+        "estimated_time_commitment": "30 min / day max",
+        "what_it_tracks": "Total daily screen time (hrs) & daily cap adherence vs. your 14-day baseline",
         "intervention_rule": "Cap cumulative social media app usage to under 30 minutes total per day",
         "hypothesis": "Restricting algorithmic feeds will reduce total screen time and increase time available for deep work",
         "scientific_rationale": "Intermittent variable reward loops in algorithmic feeds fragment attention spans by 3x.",
@@ -412,6 +430,9 @@ EXPERIMENT_TEMPLATES = [
         "target_metric": "sleep_quality",
         "desired_direction": "INCREASE",
         "duration_days": 14,
+        "difficulty": "Challenging",
+        "estimated_time_commitment": "15 min wind-down / night",
+        "what_it_tracks": "Self-reported sleep quality (1–5) & bedtime window adherence over 14 days",
         "intervention_rule": "Get into bed within the exact same 30-minute window every single night (e.g. 23:00 - 23:30)",
         "hypothesis": "Stabilizing circadian bedtime variance will improve self-reported sleep quality and morning alertness",
         "scientific_rationale": "Consistent entrainment of the suprachiasmatic nucleus optimizes growth hormone and slow-wave sleep timing.",

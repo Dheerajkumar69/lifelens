@@ -18,12 +18,14 @@ import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import type { DailyEntry } from '@/src/types/api.types';
+import { formatCurrency } from '@/src/utils/currency';
 
 interface LifeStatsGridProps {
   entry?: DailyEntry | null;
   stepGoal?: number;
   dateLabel?: string;
   isToday?: boolean;
+  currency?: string;
   onOpenWorkout?: () => void;
   onOpenSleep?: () => void;
   onOpenFocus?: () => void;
@@ -37,6 +39,7 @@ export default function LifeStatsGrid({
   stepGoal = 10000,
   dateLabel,
   isToday = true,
+  currency = 'INR',
   onOpenWorkout,
   onOpenSleep,
   onOpenFocus,
@@ -46,7 +49,10 @@ export default function LifeStatsGrid({
 }: LifeStatsGridProps) {
   // Steps & Movement
   const steps = entry?.steps;
-  const stepsProgress = steps !== undefined && steps !== null ? Math.min(100, Math.round((steps / stepGoal) * 100)) : null;
+  const stepsProgress =
+    steps !== undefined && steps !== null
+      ? Math.min(100, Math.round((steps / stepGoal) * 100))
+      : null;
   const activeMinutes = entry?.active_minutes;
   const calories = entry?.calories_burned;
 
@@ -155,14 +161,10 @@ export default function LifeStatsGrid({
           <View style={styles.tagRow}>
             {sleepQuality ? (
               <View style={[styles.pillBadge, { backgroundColor: '#EBE3F5' }]}>
-                <Text style={[styles.pillBadgeText, { color: '#7E699B' }]}>
-                  {sleepQuality}/5 ★
-                </Text>
+                <Text style={[styles.pillBadgeText, { color: '#7E699B' }]}>{sleepQuality}/5 ★</Text>
               </View>
             ) : null}
-            {bedtime ? (
-              <Text style={styles.timeTag}>Bed: {bedtime}</Text>
-            ) : null}
+            {bedtime ? <Text style={styles.timeTag}>Bed: {bedtime}</Text> : null}
           </View>
 
           <Text style={styles.secondaryDetail}>
@@ -186,7 +188,9 @@ export default function LifeStatsGrid({
 
           <View style={styles.metricRow}>
             <Text style={styles.primaryMetric}>
-              {deepWorkHours !== undefined && deepWorkHours !== null ? `${deepWorkHours.toFixed(1)}` : '--'}
+              {deepWorkHours !== undefined && deepWorkHours !== null
+                ? `${deepWorkHours.toFixed(1)}`
+                : '--'}
             </Text>
             <Text style={styles.metricUnit}>hrs</Text>
           </View>
@@ -222,7 +226,9 @@ export default function LifeStatsGrid({
 
           <View style={styles.metricRow}>
             <Text style={styles.primaryMetric}>
-              {dailySpend !== undefined && dailySpend !== null ? `₹${Math.round(dailySpend).toLocaleString()}` : '--'}
+              {dailySpend !== undefined && dailySpend !== null
+                ? formatCurrency(dailySpend, currency)
+                : '--'}
             </Text>
           </View>
 

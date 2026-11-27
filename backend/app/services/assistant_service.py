@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Callable, Awaitable
 
 try:
     import sqlalchemy as sa
@@ -314,6 +314,7 @@ async def process_user_message(
     user_id: str,
     message: str,
     session_id: Optional[str] = None,
+    on_tool_start: Optional[Callable[[str, Dict[str, Any]], Awaitable[None]]] = None,
 ) -> Dict[str, Any]:
     """
     Main flow:
@@ -346,6 +347,7 @@ async def process_user_message(
         db=db,
         user_id=user_id,
         user_message=message,
+        on_tool_start=on_tool_start,
     )
 
     # 3. Save assistant message

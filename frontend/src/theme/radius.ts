@@ -9,15 +9,15 @@
  */
 
 export const radius = {
-  xs:    8,
-  sm:    14,
-  md:    18,
-  lg:    24,
-  xl:    28,
-  xxl:   32,
-  xxxl:  36,
-  hero:  40,
-  full:  9999,
+  xs: 8,
+  sm: 14,
+  md: 18,
+  lg: 24,
+  xl: 28,
+  xxl: 32,
+  xxxl: 36,
+  hero: 40,
+  full: 9999,
 } as const;
 
 export type RadiusToken = keyof typeof radius;

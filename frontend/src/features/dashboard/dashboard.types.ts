@@ -1,4 +1,8 @@
-import type { DailyMorningBriefing, CompositeRiskForecastResponse, DailyEntry } from '@/src/types/api.types';
+import type {
+  DailyMorningBriefing,
+  CompositeRiskForecastResponse,
+  DailyEntry,
+} from '@/src/types/api.types';
 
 export type ScoreCategory = 'sleep' | 'productivity' | 'health' | 'finance';
 
@@ -71,6 +75,7 @@ export type AnomalyAlert = {
 };
 
 export type DashboardData = {
+  daysTracked?: number;
   lifeScore: LifeScore;
   insight: Insight;
   scoreBreakdown: ScoreBreakdownItem[];

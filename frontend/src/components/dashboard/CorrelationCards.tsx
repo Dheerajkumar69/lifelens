@@ -14,14 +14,13 @@ interface CorrelationCardsProps {
   correlations?: CorrelationItem[];
 }
 
-export default function CorrelationCards({
-  correlations = [],
-}: CorrelationCardsProps) {
+export default function CorrelationCards({ correlations = [] }: CorrelationCardsProps) {
   if (correlations.length === 0) {
     return (
       <View style={[styles.card, { marginHorizontal: spacing.lg }]}>
         <Text style={styles.emptyText}>
-          No correlations discovered yet (minimum 7 days of logs required to calculate multi-factor relationships).
+          No correlations discovered yet (minimum 7 days of logs required to calculate multi-factor
+          relationships).
         </Text>
       </View>
     );
@@ -46,10 +45,7 @@ export default function CorrelationCards({
                 ]}
               >
                 <Text
-                  style={[
-                    styles.scoreText,
-                    { color: isPositive ? colors.green : colors.orange },
-                  ]}
+                  style={[styles.scoreText, { color: isPositive ? colors.green : colors.orange }]}
                 >
                   {isPositive ? '+' : ''}
                   {item.score.toFixed(2)}

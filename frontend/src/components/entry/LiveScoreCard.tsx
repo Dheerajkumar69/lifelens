@@ -14,8 +14,14 @@ interface LiveScoreCardProps {
 }
 
 export function LiveScoreCard({ breakdown }: LiveScoreCardProps) {
-  const { life_score, sleep_score, productivity_score, health_score, finance_score, mood_adjustment } =
-    breakdown;
+  const {
+    life_score,
+    sleep_score,
+    productivity_score,
+    health_score,
+    finance_score,
+    mood_adjustment,
+  } = breakdown;
 
   const lifeClass = getScoreClassification(life_score);
   const sleepClass = getScoreClassification(sleep_score);
@@ -75,7 +81,10 @@ export function LiveScoreCard({ breakdown }: LiveScoreCardProps) {
             <View
               style={[
                 styles.progressFill,
-                { width: `${Math.min(100, productivity_score)}%`, backgroundColor: prodClass.color },
+                {
+                  width: `${Math.min(100, productivity_score)}%`,
+                  backgroundColor: prodClass.color,
+                },
               ]}
             />
           </View>
@@ -127,7 +136,8 @@ export function LiveScoreCard({ breakdown }: LiveScoreCardProps) {
               { color: mood_adjustment > 0 ? colors.primary : colors.error },
             ]}
           >
-            {mood_adjustment > 0 ? `+${mood_adjustment.toFixed(1)}` : mood_adjustment.toFixed(1)} pts
+            {mood_adjustment > 0 ? `+${mood_adjustment.toFixed(1)}` : mood_adjustment.toFixed(1)}{' '}
+            pts
           </Text>
         </View>
       ) : null}
@@ -252,4 +262,3 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
-

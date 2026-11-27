@@ -1,12 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Modal,
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-} from 'react-native';
+import { Modal, View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
@@ -27,7 +20,8 @@ const INITIAL_ALERTS: AlertItem[] = [
     id: '1',
     type: 'anomaly',
     title: 'Unusual sleep pattern detected',
-    description: 'You slept 2 hours less than your 7-day average. Recovery score impacted by -12pts.',
+    description:
+      'You slept 2 hours less than your 7-day average. Recovery score impacted by -12pts.',
     time: '2h ago',
     read: false,
   },
@@ -43,7 +37,8 @@ const INITIAL_ALERTS: AlertItem[] = [
     id: '3',
     type: 'insight',
     title: 'Spending Pattern Insight',
-    description: 'Discretionary spending is 28% lower than last Tuesday. On track for monthly savings target.',
+    description:
+      'Discretionary spending is 28% lower than last Tuesday. On track for monthly savings target.',
     time: 'Yesterday',
     read: true,
   },
@@ -63,11 +58,7 @@ interface AlertsModalProps {
   onAlertCountChange?: (unreadCount: number) => void;
 }
 
-export default function AlertsModal({
-  visible,
-  onClose,
-  onAlertCountChange,
-}: AlertsModalProps) {
+export default function AlertsModal({ visible, onClose, onAlertCountChange }: AlertsModalProps) {
   const [alerts, setAlerts] = useState<AlertItem[]>(INITIAL_ALERTS);
 
   const markAllRead = () => {
@@ -98,12 +89,7 @@ export default function AlertsModal({
   const unreadCount = alerts.filter((a) => !a.read).length;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.container}>
           {/* Header */}
@@ -153,7 +139,9 @@ export default function AlertsModal({
               <View style={styles.emptyState}>
                 <Ionicons name="notifications-off-outline" size={40} color={colors.textMuted} />
                 <Text style={styles.emptyTitle}>All caught up!</Text>
-                <Text style={styles.emptySubtitle}>No unread anomalies or activity alerts right now.</Text>
+                <Text style={styles.emptySubtitle}>
+                  No unread anomalies or activity alerts right now.
+                </Text>
               </View>
             ) : (
               alerts.map((item) => {
@@ -161,10 +149,7 @@ export default function AlertsModal({
                 return (
                   <View
                     key={item.id}
-                    style={[
-                      styles.alertItem,
-                      !item.read && styles.alertItemUnread,
-                    ]}
+                    style={[styles.alertItem, !item.read && styles.alertItemUnread]}
                   >
                     <View style={[styles.typeIconContainer, { borderColor: `${icon.color}40` }]}>
                       <Ionicons name={icon.name} size={18} color={icon.color} />

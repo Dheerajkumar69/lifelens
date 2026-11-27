@@ -5,14 +5,21 @@
  * and international banks (Chase, Citi, HSBC, generic CSV).
  */
 
-import type { SmsTransactionItem, StatementIngestPayload, SyncResultResponse } from '@/src/types/api.types';
+import type {
+  SmsTransactionItem,
+  StatementIngestPayload,
+  SyncResultResponse,
+} from '@/src/types/api.types';
 import { categorizeMerchant, generateDeterministicHash } from '@/src/services/smsParserService';
 import { ingestionApi } from '@/src/services/api';
 
 /**
  * Parses a CSV string into structured transaction objects.
  */
-export function parseCsvStatementText(csvText: string, defaultCurrency = 'INR'): SmsTransactionItem[] {
+export function parseCsvStatementText(
+  csvText: string,
+  defaultCurrency = 'INR'
+): SmsTransactionItem[] {
   if (!csvText || typeof csvText !== 'string') return [];
 
   const lines = csvText
@@ -28,7 +35,16 @@ export function parseCsvStatementText(csvText: string, defaultCurrency = 'INR'):
 
   for (let i = 0; i < Math.min(15, lines.length); i++) {
     const cells = lines[i].split(',').map((c) => c.replace(/["']/g, '').trim().toLowerCase());
-    if (cells.some((c) => c.includes('date')) && cells.some((c) => c.includes('desc') || c.includes('narration') || c.includes('particulars') || c.includes('merchant'))) {
+    if (
+      cells.some((c) => c.includes('date')) &&
+      cells.some(
+        (c) =>
+          c.includes('desc') ||
+          c.includes('narration') ||
+          c.includes('particulars') ||
+          c.includes('merchant')
+      )
+    ) {
       headerIdx = i;
       headers = cells;
       break;
@@ -41,8 +57,18 @@ export function parseCsvStatementText(csvText: string, defaultCurrency = 'INR'):
   }
 
   const dateCol = headers.findIndex((h) => h.includes('date'));
-  const descCol = headers.findIndex((h) => h.includes('desc') || h.includes('narration') || h.includes('particulars') || h.includes('merchant') || h.includes('details'));
-  const debitCol = headers.findIndex((h) => h.includes('debit') || h.includes('withdrawal') || h.includes('spent') || h.includes('dr'));
+  const descCol = headers.findIndex(
+    (h) =>
+      h.includes('desc') ||
+      h.includes('narration') ||
+      h.includes('particulars') ||
+      h.includes('merchant') ||
+      h.includes('details')
+  );
+  const debitCol = headers.findIndex(
+    (h) =>
+      h.includes('debit') || h.includes('withdrawal') || h.includes('spent') || h.includes('dr')
+  );
   const amountCol = headers.findIndex((h) => h.includes('amount'));
   const typeCol = headers.findIndex((h) => h.includes('type') || h.includes('cr/dr'));
 

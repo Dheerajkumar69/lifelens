@@ -7,13 +7,13 @@
 
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
-import { colors }  from '@/src/theme/colors';
+import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 
 type SectionTitleProps = {
-  title:     string;
-  eyebrow?:  string;
-  style?:    StyleProp<ViewStyle>;
+  title: string;
+  eyebrow?: string;
+  style?: StyleProp<ViewStyle>;
 };
 
 export function SectionTitle({ title, eyebrow, style }: SectionTitleProps) {

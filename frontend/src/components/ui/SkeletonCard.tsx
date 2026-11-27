@@ -6,10 +6,18 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { Animated, DimensionValue, Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import {
+  Animated,
+  DimensionValue,
+  Platform,
+  StyleProp,
+  StyleSheet,
+  View,
+  ViewStyle,
+} from 'react-native';
 
-import { colors }  from '@/src/theme/colors';
-import { radius }  from '@/src/theme/radius';
+import { colors } from '@/src/theme/colors';
+import { radius } from '@/src/theme/radius';
 import { spacing } from '@/src/theme/spacing';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';

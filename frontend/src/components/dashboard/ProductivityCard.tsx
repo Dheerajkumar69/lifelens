@@ -9,25 +9,25 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors }  from '@/src/theme/colors';
+import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
-import { radius }  from '@/src/theme/radius';
+import { radius } from '@/src/theme/radius';
 import CircularProgress from './CircularProgress';
 import { ScoreBadge } from '@/src/components/ui/ScoreBadge';
 import { getScoreClassification } from '@/src/utils/scoreClassification';
 
 interface ProductivityCardProps {
-  predictedScore?:  number;
-  keyDriver?:       string;
-  recommendation?:  string;
-  focusWindow?:     string;
+  predictedScore?: number;
+  keyDriver?: string;
+  recommendation?: string;
+  focusWindow?: string;
 }
 
 export default function ProductivityCard({
   predictedScore = 0,
-  keyDriver      = 'Pending historical data',
+  keyDriver = 'Pending historical data',
   recommendation = 'Keep logging daily telemetry to unlock productivity predictions.',
-  focusWindow    = '—',
+  focusWindow = '—',
 }: ProductivityCardProps) {
   const hasScore = predictedScore > 0;
   const classification = getScoreClassification(predictedScore);

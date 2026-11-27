@@ -42,9 +42,7 @@ export function WeeklyStoryModal({
 
   if (!story) return null;
 
-  const avgScore = Number.isFinite(story.avg_life_score)
-    ? Math.round(story.avg_life_score)
-    : null;
+  const avgScore = Number.isFinite(story.avg_life_score) ? Math.round(story.avg_life_score) : null;
   const avgClass = getScoreClassification(avgScore);
   const delta = story.life_score_trend_delta || 0;
   const deltaSign = delta >= 0 ? '+' : '';
@@ -173,15 +171,15 @@ export function WeeklyStoryModal({
               </Text>
             </View>
             <View style={styles.scoreBadge}>
-              <Text
-                style={[
-                  styles.scoreHeroValue,
-                  avgClass.isValid && { color: avgClass.color },
-                ]}
-              >
+              <Text style={[styles.scoreHeroValue, avgClass.isValid && { color: avgClass.color }]}>
                 {avgScore ?? '—'}
               </Text>
-              <ScoreBadge score={avgScore} size="xs" showScore={false} style={{ marginVertical: 2 }} />
+              <ScoreBadge
+                score={avgScore}
+                size="xs"
+                showScore={false}
+                style={{ marginVertical: 2 }}
+              />
               <Text style={styles.scoreHeroDelta}>
                 {deltaSign}
                 {delta} pts
@@ -247,9 +245,7 @@ export function WeeklyStoryModal({
                 <Ionicons name="rocket-outline" size={20} color={colors.darkButton} />
                 <Text style={styles.recTitle}>Recommended Next Week Challenge</Text>
               </View>
-              <Text style={styles.recChallengeTitle}>
-                {story.next_week_recommendation.title}
-              </Text>
+              <Text style={styles.recChallengeTitle}>{story.next_week_recommendation.title}</Text>
               <Text style={styles.recRule}>
                 Rule: &quot;{story.next_week_recommendation.rule}&quot;
               </Text>
@@ -530,4 +526,3 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
-

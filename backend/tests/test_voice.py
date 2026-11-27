@@ -11,6 +11,9 @@ Tests:
 
 import unittest
 import base64
+from types import SimpleNamespace
+from unittest.mock import patch
+from fastapi import HTTPException
 from app.ai.voice_utils import (
     clean_text_for_speech,
     validate_audio_file,
@@ -120,22 +123,96 @@ class TestVoiceService(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(res.duration_seconds, 0)
         self.assertGreater(res.confidence, 0.9)
 
-    async def test_synthesize_speech_normalization_and_audio(self):
+    async def test_transcribe_audio_raises_503_when_no_api_key_configured(self):
+        sample_wav = generate_synthesized_wav(duration_seconds=1.0)
+        no_keys = SimpleNamespace(
+            OPENAI_API_KEY=None,
+            GEMINI_API_KEY=None,
+            LLM_MODEL="gemini-2.5-flash",
+        )
+        with patch("app.services.voice_service.get_settings", return_value=no_keys):
+            with self.assertRaises(HTTPException) as ctx:
+                await transcribe_audio(
+                    file_bytes=sample_wav,
+                    filename="user_voice.wav",
+                    content_type="audio/wav",
+                )
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertIn("Voice transcription requires an API key", ctx.exception.detail)
+
+    async def test_transcribe_audio_raises_503_when_provider_fails_without_hardcoded_fallback(self):
+        sample_wav = generate_synthesized_wav(duration_seconds=1.0)
+        with_key = SimpleNamespace(
+            OPENAI_API_KEY="sk-test-invalid",
+            GEMINI_API_KEY=None,
+            LLM_MODEL="gemini-2.5-flash",
+        )
+
+        class FailingClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return SimpleNamespace(status_code=500, json=lambda: {})
+
+        with (
+            patch("app.services.voice_service.get_settings", return_value=with_key),
+            patch("app.services.voice_service.httpx.AsyncClient", FailingClient),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                await transcribe_audio(
+                    file_bytes=sample_wav,
+                    filename="user_voice.wav",
+                    content_type="audio/wav",
+                )
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertNotIn("Why am I tired today", ctx.exception.detail)
+
+    async def test_synthesize_speech_normalization_and_unavailable_when_no_key(self):
         markdown_input = (
             "## Telemetry Report\n"
             "Your average sleep was **7.5 hours** and you spent ₹1,200 on groceries."
         )
-        res = await synthesize_speech(text=markdown_input, voice="nova", speed=1.0)
+        no_keys = SimpleNamespace(OPENAI_API_KEY=None)
+        with patch("app.services.voice_service.get_settings", return_value=no_keys):
+            res = await synthesize_speech(text=markdown_input, voice="nova", speed=1.0)
         self.assertIsInstance(res, VoiceSynthesizeResponse)
         self.assertIn("7.5 hours", res.cleaned_text)
         self.assertIn("1,200 rupees", res.cleaned_text)
         self.assertNotIn("##", res.cleaned_text)
         self.assertNotIn("**", res.cleaned_text)
         self.assertGreater(res.duration_estimate_seconds, 0)
+        self.assertIsNone(res.audio_base64)
+        self.assertFalse(res.tts_available)
+        self.assertEqual(res.unavailable_reason, "Voice synthesis unavailable")
 
-        # Verify base64 decoded audio is valid WAV
-        decoded = base64.b64decode(res.audio_base64)
-        self.assertTrue(decoded.startswith(b"RIFF") or res.format == "mp3")
+    async def test_synthesize_speech_returns_mp3_when_openai_succeeds(self):
+        with_key = SimpleNamespace(OPENAI_API_KEY="sk-test-valid")
+
+        class SuccessClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return SimpleNamespace(status_code=200, content=b"ID3_FAKE_MP3")
+
+        with (
+            patch("app.services.voice_service.get_settings", return_value=with_key),
+            patch("app.services.voice_service.httpx.AsyncClient", SuccessClient),
+        ):
+            res = await synthesize_speech(text="Sleep looks solid.", voice="alloy", speed=1.0)
+
+        self.assertTrue(res.tts_available)
+        self.assertIsNone(res.unavailable_reason)
+        self.assertEqual(res.format, "mp3")
+        self.assertEqual(res.mime_type, "audio/mpeg")
+        self.assertEqual(base64.b64decode(res.audio_base64), b"ID3_FAKE_MP3")
 
     async def test_synthesize_speech_speed_variations(self):
         sample_text = "This is a test of voice synthesis speed calculation across different rate parameters."

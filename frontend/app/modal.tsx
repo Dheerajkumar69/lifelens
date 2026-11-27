@@ -20,7 +20,8 @@ export default function ModalScreen() {
         <Text style={styles.badge}>INTELLIGENCE ENGINE v2.4.0</Text>
 
         <Text style={styles.description}>
-          LifeLens correlates biometric telemetry, focus sessions, screen time, and finances to synthesize predictive lifestyle intelligence and personalized behavioral interventions.
+          LifeLens correlates biometric telemetry, focus sessions, screen time, and finances to
+          synthesize predictive lifestyle intelligence and personalized behavioral interventions.
         </Text>
 
         <View style={styles.featuresList}>

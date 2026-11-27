@@ -362,6 +362,72 @@ async def test_connectors_management_and_logs(client: AsyncClient, auth_headers:
     assert logs_res.status_code == 200
 
 
+@pytest.mark.asyncio
+async def test_health_batch_ingestion_google_fit(client: AsyncClient, auth_headers: dict):
+    batch_payload = {
+        "records": [
+            {
+                "date": "2026-11-05",
+                "source": "GOOGLE_HEALTH_CONNECT",
+                "source_app": "Google Fit (Health Connect)",
+                "sleep_hours": 7.2,
+                "sleep_quality": 4,
+                "steps": 8100,
+                "active_minutes": 35,
+                "calories_burned": 420,
+                "resting_heart_rate": 63.0,
+                "sleep_intervals": [
+                    {
+                        "start_time": "2026-11-04T23:00:00Z",
+                        "end_time": "2026-11-05T01:00:00Z",
+                        "stage": "DEEP",
+                    }
+                ],
+                "auto_merge_daily_entry": True,
+            },
+            {
+                "date": "2026-11-06",
+                "source": "GOOGLE_HEALTH_CONNECT",
+                "source_app": "Google Fit (Health Connect)",
+                "sleep_hours": 8.0,
+                "sleep_quality": 5,
+                "steps": 10200,
+                "active_minutes": 50,
+                "calories_burned": 540,
+                "resting_heart_rate": 61.5,
+                "auto_merge_daily_entry": True,
+            },
+        ]
+    }
+
+    res = await client.post("/api/ingestion/health/batch", json=batch_payload, headers=auth_headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["success"] is True
+    assert data["connector_type"] == "GOOGLE_HEALTH_CONNECT"
+    assert data["daily_entries_updated"] == 2
+    assert data["records_ingested"] == 3  # 2 daily entries + 1 sleep interval
+    assert data["details"]["days_processed"] == 2
+    assert "Google Fit (Health Connect)" in data["details"]["source_apps"]
+
+    # Re-sending the same batch should deduplicate the sleep interval
+    res2 = await client.post("/api/ingestion/health/batch", json=batch_payload, headers=auth_headers)
+    assert res2.status_code == 200
+    data2 = res2.json()
+    assert data2["records_deduplicated"] == 1
+
+    # Verify GOOGLE_HEALTH_CONNECT connector is CONNECTED
+    conn_res = await client.get("/api/ingestion/connectors", headers=auth_headers)
+    assert conn_res.status_code == 200
+    hc_conn = next(
+        (c for c in conn_res.json() if c["connector_type"] == "GOOGLE_HEALTH_CONNECT"),
+        None,
+    )
+    assert hc_conn is not None
+    assert hc_conn["status"] == "CONNECTED"
+    assert hc_conn["total_records_synced"] >= 3
+
+
 if __name__ == "__main__":
     unittest.main()
 

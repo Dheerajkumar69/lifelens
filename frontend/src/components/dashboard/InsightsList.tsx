@@ -22,7 +22,8 @@ export default function InsightsList({ insights = [] }: InsightsListProps) {
       <View style={styles.card}>
         <Text style={styles.title}>All Insights</Text>
         <Text style={styles.emptyText}>
-          No insights available yet. Continue logging your daily activities to generate personalized insights.
+          No insights available yet. Continue logging your daily activities to generate personalized
+          insights.
         </Text>
       </View>
     );
@@ -32,9 +33,16 @@ export default function InsightsList({ insights = [] }: InsightsListProps) {
     <View style={styles.card}>
       <Text style={styles.title}>All Insights</Text>
       {insights.map((item, index) => (
-        <Pressable key={item.id} style={[styles.row, index === insights.length - 1 && styles.lastRow]}>
+        <Pressable
+          key={item.id}
+          style={[styles.row, index === insights.length - 1 && styles.lastRow]}
+        >
           <View style={styles.iconContainer}>
-            <Ionicons name={item.icon as React.ComponentProps<typeof Ionicons>['name']} size={18} color="#66300C" />
+            <Ionicons
+              name={item.icon as React.ComponentProps<typeof Ionicons>['name']}
+              size={18}
+              color="#66300C"
+            />
           </View>
           <View style={styles.content}>
             <Text style={styles.itemTitle}>{item.title}</Text>

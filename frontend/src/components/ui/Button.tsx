@@ -17,35 +17,35 @@ import {
   ViewStyle,
 } from 'react-native';
 
-import { colors }     from '@/src/theme/colors';
-import { radius }     from '@/src/theme/radius';
-import { spacing }    from '@/src/theme/spacing';
+import { colors } from '@/src/theme/colors';
+import { radius } from '@/src/theme/radius';
+import { spacing } from '@/src/theme/spacing';
 import { typography } from '@/src/theme/typography';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'outline';
-type ButtonSize    = 'sm' | 'md' | 'lg';
+type ButtonSize = 'sm' | 'md' | 'lg';
 
 type ButtonProps = {
-  title:             string;
-  onPress:           () => void;
-  variant?:          ButtonVariant;
-  size?:             ButtonSize;
-  loading?:          boolean;
-  disabled?:         boolean;
-  fullWidth?:        boolean;
-  icon?:             ReactNode;
-  style?:            StyleProp<ViewStyle>;
-  textStyle?:        StyleProp<TextStyle>;
+  title: string;
+  onPress: () => void;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  loading?: boolean;
+  disabled?: boolean;
+  fullWidth?: boolean;
+  icon?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
   accessibilityLabel?: string;
 };
 
 export function Button({
   title,
   onPress,
-  variant   = 'primary',
-  size      = 'md',
-  loading   = false,
-  disabled  = false,
+  variant = 'primary',
+  size = 'md',
+  loading = false,
+  disabled = false,
   fullWidth = false,
   icon,
   style,
@@ -65,9 +65,9 @@ export function Button({
         styles.base,
         styles[variant],
         styles[`size_${size}`],
-        fullWidth   && styles.fullWidth,
-        pressed     && styles.pressed,
-        isDisabled  && styles.disabled,
+        fullWidth && styles.fullWidth,
+        pressed && styles.pressed,
+        isDisabled && styles.disabled,
         style,
       ]}
     >
@@ -85,7 +85,7 @@ export function Button({
               styles[`${variant}Text`],
               styles[`text_${size}`],
               isDisabled && styles.disabledText,
-              icon        ? styles.textWithIcon : undefined,
+              icon ? styles.textWithIcon : undefined,
               textStyle,
             ]}
           >

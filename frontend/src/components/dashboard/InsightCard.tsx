@@ -9,23 +9,23 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors }  from '@/src/theme/colors';
+import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
-import { radius }  from '@/src/theme/radius';
+import { radius } from '@/src/theme/radius';
 
 interface InsightCardProps {
-  title?:         string;
-  summary?:       string;
-  whyItMatters?:  string;
-  action?:        string;
+  title?: string;
+  summary?: string;
+  whyItMatters?: string;
+  action?: string;
   onStartExperiment?: (insightData: { title: string; action: string; summary: string }) => void;
 }
 
 export default function InsightCard({
-  title         = "",
-  summary       = "Track more activities to unlock targeted daily insights.",
-  whyItMatters  = "Daily telemetry feeds our machine learning pipelines to detect correlations.",
-  action        = "Log your habits and sleep tonight to receive personalized recommendations.",
+  title = '',
+  summary = 'Track more activities to unlock targeted daily insights.',
+  whyItMatters = 'Daily telemetry feeds our machine learning pipelines to detect correlations.',
+  action = 'Log your habits and sleep tonight to receive personalized recommendations.',
   onStartExperiment,
 }: InsightCardProps) {
   const [expanded, setExpanded] = useState(false);

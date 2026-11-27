@@ -32,7 +32,8 @@ export default function LifeScoreTrend({ data = [] }: LifeScoreTrendProps) {
       <View style={styles.card}>
         <Text style={styles.title}>30-Day Life Score Trend</Text>
         <Text style={styles.emptyText}>
-          No trend telemetry recorded yet. Continue logging daily entries to visualize your multidimensional trends.
+          No trend telemetry recorded yet. Continue logging daily entries to visualize your
+          multidimensional trends.
         </Text>
       </View>
     );
@@ -41,9 +42,18 @@ export default function LifeScoreTrend({ data = [] }: LifeScoreTrendProps) {
   const useHorizontalScroll = visibleData.length > 7;
 
   const barsContent = visibleData.map((point, i) => {
-    const lifeHeight = Math.max(4, (Math.max(0, Math.min(maxScore, point.life || 0)) / maxScore) * barAreaH);
-    const sleepHeight = Math.max(4, (Math.max(0, Math.min(maxScore, point.sleep || 0)) / maxScore) * barAreaH);
-    const prodHeight = Math.max(4, (Math.max(0, Math.min(maxScore, point.productivity || 0)) / maxScore) * barAreaH);
+    const lifeHeight = Math.max(
+      4,
+      (Math.max(0, Math.min(maxScore, point.life || 0)) / maxScore) * barAreaH
+    );
+    const sleepHeight = Math.max(
+      4,
+      (Math.max(0, Math.min(maxScore, point.sleep || 0)) / maxScore) * barAreaH
+    );
+    const prodHeight = Math.max(
+      4,
+      (Math.max(0, Math.min(maxScore, point.productivity || 0)) / maxScore) * barAreaH
+    );
 
     const lifeColor = getScoreClassification(point.life).color;
     const sleepColor = getScoreClassification(point.sleep).color;
@@ -52,10 +62,7 @@ export default function LifeScoreTrend({ data = [] }: LifeScoreTrendProps) {
     return (
       <View
         key={`${point.day}-${i}`}
-        style={[
-          styles.barGroup,
-          useHorizontalScroll ? styles.barGroupScroll : styles.barGroupFlex,
-        ]}
+        style={[styles.barGroup, useHorizontalScroll ? styles.barGroupScroll : styles.barGroupFlex]}
       >
         <View style={[styles.bars, { height: barAreaH }]}>
           <View style={[styles.bar, { height: lifeHeight, backgroundColor: lifeColor }]} />
@@ -82,9 +89,7 @@ export default function LifeScoreTrend({ data = [] }: LifeScoreTrendProps) {
             accessibilityRole="button"
             accessibilityState={{ selected: selected === tf }}
           >
-            <Text
-              style={[styles.timeframeText, selected === tf && styles.timeframeTextActive]}
-            >
+            <Text style={[styles.timeframeText, selected === tf && styles.timeframeTextActive]}>
               {tf}
             </Text>
           </Pressable>
@@ -121,11 +126,15 @@ export default function LifeScoreTrend({ data = [] }: LifeScoreTrendProps) {
             <Text style={styles.legendText}>Healthy (0-30)</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: SCORE_CATEGORIES.MODERATE.color }]} />
+            <View
+              style={[styles.legendDot, { backgroundColor: SCORE_CATEGORIES.MODERATE.color }]}
+            />
             <Text style={styles.legendText}>Moderate (31-50)</Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: SCORE_CATEGORIES.UNHEALTHY.color }]} />
+            <View
+              style={[styles.legendDot, { backgroundColor: SCORE_CATEGORIES.UNHEALTHY.color }]}
+            />
             <Text style={styles.legendText}>Unhealthy (51-70)</Text>
           </View>
           <View style={styles.legendItem}>

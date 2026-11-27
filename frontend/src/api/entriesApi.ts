@@ -2,8 +2,20 @@
  * LifeLens Daily Entries API Module
  */
 
-import { apiGet, apiPost, apiPut, apiDelete, fetchWithTimeout, getBaseUrl, getAccessToken } from './client';
-import type { DailyEntry, DailyEntryCreate, DailyEntryUpdate, CsvUploadResponse } from '@/src/types/api.types';
+import {
+  apiGet,
+  apiPost,
+  apiPut,
+  apiDelete,
+  fetchWithAuthRetry,
+  handleResponseError,
+} from './client';
+import type {
+  DailyEntry,
+  DailyEntryCreate,
+  DailyEntryUpdate,
+  CsvUploadResponse,
+} from '@/src/types/api.types';
 import { queryCache } from '@/src/utils/queryCache';
 
 export const entriesApi = {
@@ -61,13 +73,16 @@ export const entriesApi = {
   uploadCsv: async (file: File): Promise<CsvUploadResponse> => {
     const formData = new FormData();
     formData.append('file', file);
-    const token = getAccessToken();
-    const res = await fetchWithTimeout(`${getBaseUrl()}/api/entries/upload-csv`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: formData,
-    });
-    if (!res.ok) throw new Error(`CSV upload failed: ${res.status}`);
+    const res = await fetchWithAuthRetry(
+      '/api/entries/upload-csv',
+      (headers) => ({
+        method: 'POST',
+        headers,
+        body: formData,
+      }),
+      { omitContentType: true }
+    );
+    if (!res.ok) await handleResponseError('POST', '/api/entries/upload-csv', res);
     queryCache.invalidate('dashboard');
     queryCache.invalidate('entries');
     return res.json();

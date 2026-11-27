@@ -6,6 +6,7 @@ import { apiGet, apiPost } from './client';
 import type {
   DataConnector,
   HealthIngestPayload,
+  HealthBatchIngestPayload,
   UsageIngestPayload,
   SmsIngestPayload,
   StatementIngestPayload,
@@ -19,10 +20,7 @@ export const ingestionApi = {
     return apiGet<DataConnector[]>('/api/ingestion/connectors');
   },
 
-  toggleConnector: async (
-    connectorType: string,
-    isEnabled: boolean
-  ): Promise<DataConnector> => {
+  toggleConnector: async (connectorType: string, isEnabled: boolean): Promise<DataConnector> => {
     const res = await apiPost<DataConnector>(`/api/ingestion/connectors/${connectorType}/toggle`, {
       is_enabled: isEnabled,
     });
@@ -32,6 +30,12 @@ export const ingestionApi = {
 
   ingestHealth: async (payload: HealthIngestPayload): Promise<SyncResultResponse> => {
     const res = await apiPost<SyncResultResponse>('/api/ingestion/health', payload);
+    queryCache.invalidate('dashboard');
+    return res;
+  },
+
+  ingestHealthBatch: async (payload: HealthBatchIngestPayload): Promise<SyncResultResponse> => {
+    const res = await apiPost<SyncResultResponse>('/api/ingestion/health/batch', payload);
     queryCache.invalidate('dashboard');
     return res;
   },
@@ -58,7 +62,11 @@ export const ingestionApi = {
     return apiGet<ConnectorSyncLog[]>(`/api/ingestion/logs?limit=${limit}`);
   },
 
-  triggerSync: async (): Promise<{ status: string; active_connectors: string[]; message: string }> => {
+  triggerSync: async (): Promise<{
+    status: string;
+    active_connectors: string[];
+    message: string;
+  }> => {
     const res = await apiPost<{ status: string; active_connectors: string[]; message: string }>(
       '/api/ingestion/sync',
       {}
@@ -67,7 +75,11 @@ export const ingestionApi = {
     return res;
   },
 
-  testWebhook: async (payload: { provider: string; event_type: string; transactions: unknown[] }): Promise<SyncResultResponse> => {
+  testWebhook: async (payload: {
+    provider: string;
+    event_type: string;
+    transactions: unknown[];
+  }): Promise<SyncResultResponse> => {
     const res = await apiPost<SyncResultResponse>('/api/ingestion/financial/webhook', payload);
     queryCache.invalidate('dashboard');
     return res;

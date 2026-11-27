@@ -129,12 +129,7 @@ export function ExperimentModal({
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.overlay}
@@ -182,9 +177,9 @@ export function ExperimentModal({
                     >
                       <Ionicons
                         name={
-                          ((tpl.icon_name || 'flask-outline') as React.ComponentProps<
+                          (tpl.icon_name || 'flask-outline') as React.ComponentProps<
                             typeof Ionicons
-                          >['name'])
+                          >['name']
                         }
                         size={18}
                         color={colors.primary}
@@ -207,10 +202,7 @@ export function ExperimentModal({
                 {METRICS.map((m) => (
                   <Pressable
                     key={m.id}
-                    style={[
-                      styles.metricPill,
-                      targetMetric === m.id && styles.metricPillActive,
-                    ]}
+                    style={[styles.metricPill, targetMetric === m.id && styles.metricPillActive]}
                     onPress={() => selectMetric(m.id)}
                   >
                     <Text
@@ -349,8 +341,8 @@ export function ExperimentModal({
             <View style={styles.infoBox}>
               <Ionicons name="analytics-outline" size={18} color={colors.darkButton} />
               <Text style={styles.infoText}>
-                LifeLens will automatically compute your 14-day baseline distribution prior to start date,
-                and calculate Cohen's d effect size once the treatment period concludes.
+                LifeLens will automatically compute your 14-day baseline distribution prior to start
+                date, and calculate Cohen's d effect size once the treatment period concludes.
               </Text>
             </View>
           </ScrollView>

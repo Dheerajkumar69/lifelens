@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import String, Boolean, DateTime, Integer, func
+from sqlalchemy import String, Boolean, DateTime, Float, Integer, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
@@ -28,8 +28,20 @@ class User(Base):
     )
     full_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_verified: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     timezone: Mapped[str] = mapped_column(
         String(50), nullable=False, default="UTC"
+    )
+    has_completed_onboarding: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    monthly_budget: Mapped[float] = mapped_column(
+        Float, default=35000.0, server_default="35000.0", nullable=False
+    )
+    currency: Mapped[str] = mapped_column(
+        String(10), default="INR", server_default="INR", nullable=False
     )
     # P7: Token version — incremented on password change to invalidate old JWTs
     token_version: Mapped[int] = mapped_column(

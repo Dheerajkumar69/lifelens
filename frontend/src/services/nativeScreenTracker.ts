@@ -55,12 +55,7 @@ export interface NativeScreenState {
 
 const STORAGE_KEY_PREFIX = '@lifelens_native_screen_';
 
-export const DISTRACTING_CATEGORIES = new Set([
-  'Social Media',
-  'Entertainment',
-  'Games',
-  'Gaming',
-]);
+export const DISTRACTING_CATEGORIES = new Set(['Social Media', 'Entertainment', 'Games', 'Gaming']);
 
 export const PRODUCTIVE_CATEGORIES = new Set([
   'Productivity',
@@ -125,10 +120,7 @@ class NativeScreenTrackerManager {
 
   public async saveTodayState(state: NativeScreenState): Promise<void> {
     try {
-      await AsyncStorage.setItem(
-        `${STORAGE_KEY_PREFIX}${state.date}`,
-        JSON.stringify(state)
-      );
+      await AsyncStorage.setItem(`${STORAGE_KEY_PREFIX}${state.date}`, JSON.stringify(state));
     } catch (err) {
       console.warn('[nativeScreenTracker] Failed to save state to AsyncStorage:', err);
     }
@@ -273,7 +265,9 @@ class NativeScreenTrackerManager {
       summary = {
         total_minutes: state.totalScreenMinutes,
         total_hours: Math.round((state.totalScreenMinutes / 60) * 10) / 10,
-        late_night_minutes: state.sessions.filter((s) => s.isLateNight).reduce((acc, s) => acc + s.durationMinutes, 0),
+        late_night_minutes: state.sessions
+          .filter((s) => s.isLateNight)
+          .reduce((acc, s) => acc + s.durationMinutes, 0),
         distracting_minutes: distracting,
         productive_minutes: productive,
         distraction_index: idx,

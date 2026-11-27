@@ -9,7 +9,7 @@ export default function SignUpRoute() {
   const handleSignUp = async (name: string, email: string, password: string) => {
     try {
       await authApi.register(email, password, name);
-      router.replace('/(tabs)/home');
+      router.replace('/onboarding');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Registration failed. Please try again.';
       const isNetwork =
@@ -34,10 +34,5 @@ export default function SignUpRoute() {
     router.back();
   };
 
-  return (
-    <SignUpScreen
-      onSignUp={handleSignUp}
-      onSignIn={handleSignIn}
-    />
-  );
+  return <SignUpScreen onSignUp={handleSignUp} onSignIn={handleSignIn} />;
 }

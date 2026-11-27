@@ -12,8 +12,7 @@ export const mockDashboardData: DashboardData = {
   insight: {
     id: '1',
     title: "Today's Insight",
-    summary:
-      'High deep work (5.5 hrs) combined with 8.1 hrs sleep and 8,900 steps.',
+    summary: 'High deep work (5.5 hrs) combined with 8.1 hrs sleep and 8,900 steps.',
     whyItMatters:
       'Low distraction levels (<45 min social media) strongly correlates with your top quartile Life Score.',
     actionForToday:
@@ -39,8 +38,7 @@ export const mockDashboardData: DashboardData = {
     score: 88,
     confidence: 'low',
     keyDriver: 'Sleep Quality (8.1 hrs) & Low Evening Screen Time',
-    recommendation:
-      'Schedule your most challenging deep-work task between 9:30 AM and 12:00 PM.',
+    recommendation: 'Schedule your most challenging deep-work task between 9:30 AM and 12:00 PM.',
   },
   insights: [
     {
@@ -73,24 +71,21 @@ export const mockDashboardData: DashboardData = {
       score: 0.74,
       positive: true,
       title: 'Sleep Duration → Deep Work Output',
-      description:
-        'Every additional hour of sleep above 7h yields better deep-work performance.',
+      description: 'Every additional hour of sleep above 7h yields better deep-work performance.',
     },
     {
       id: '2',
       score: 0.68,
       positive: true,
       title: 'Daily Steps → Energy Level',
-      description:
-        'Exceeding 8,000 steps strongly correlates with higher evening energy scores.',
+      description: 'Exceeding 8,000 steps strongly correlates with higher evening energy scores.',
     },
     {
       id: '3',
       score: -0.62,
       positive: false,
       title: 'Social Media Time → Mood Rating',
-      description:
-        'Social media usage over 90 minutes correlates with lower mood ratings.',
+      description: 'Social media usage over 90 minutes correlates with lower mood ratings.',
     },
   ],
   anomalies: [
@@ -121,7 +116,8 @@ export const mockDashboardData: DashboardData = {
         type: 'BUDGET',
         severity: 'LOW',
         title: 'Budget Safe',
-        message: 'Spending velocity is ₹840/day against a ₹1,166/day cap. Healthy buffer remaining.',
+        message:
+          'Spending velocity is ₹840/day against a ₹1,166/day cap. Healthy buffer remaining.',
       },
     ],
     experiment_callout: {
@@ -131,7 +127,8 @@ export const mockDashboardData: DashboardData = {
       yesterday_adherence: '✓ Followed',
       message: 'Day 5 of 7. Target rule: Keep phone outside bedroom by 10:30 PM.',
     },
-    micro_action: 'Block out 09:30 AM – 12:00 PM for single-task focus. Take a 15-min walk after lunch.',
+    micro_action:
+      'Block out 09:30 AM – 12:00 PM for single-task focus. Take a 15-min walk after lunch.',
     full_markdown:
       '# 🌅 Morning Briefing\n\n> **Good morning, Priya!** Recovery score is 84/100.\n\n## 1. Physical Recovery\n- **Score:** 84/100 (Optimal)\n- **Sleep:** 8.1h\n\n## 2. Focus Window\n- **Peak:** 09:30 AM – 12:00 PM',
     is_read: false,

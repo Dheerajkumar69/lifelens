@@ -224,10 +224,7 @@ class OfflineSyncEngine {
         const nativeDb = this.db as {
           getAllSync: (sql: string, params: unknown[]) => Array<Record<string, unknown>>;
         };
-        const rows = nativeDb.getAllSync(
-          'SELECT * FROM sync_outbox ORDER BY created_at ASC',
-          []
-        );
+        const rows = nativeDb.getAllSync('SELECT * FROM sync_outbox ORDER BY created_at ASC', []);
         return rows.map((r) => ({
           id: String(r.id),
           endpoint: String(r.endpoint),
@@ -263,7 +260,10 @@ class OfflineSyncEngine {
           status === 'FAILED'
             ? `UPDATE sync_outbox SET status = CASE WHEN retry_count + 1 >= ${MAX_MUTATION_RETRIES} THEN 'DEAD_LETTER' ELSE 'FAILED' END, last_error = ?, retry_count = retry_count + 1 WHERE id = ?`
             : 'UPDATE sync_outbox SET status = ?, last_error = ? WHERE id = ?';
-        nativeDb.runSync(sql, status === 'FAILED' ? [error || null, id] : [status, error || null, id]);
+        nativeDb.runSync(
+          sql,
+          status === 'FAILED' ? [error || null, id] : [status, error || null, id]
+        );
         return;
       } catch {
         // Fall back
@@ -314,7 +314,7 @@ class OfflineSyncEngine {
         const nativeDb = this.db as {
           runSync: (sql: string) => void;
         };
-        nativeDb.runSync("DELETE FROM sync_outbox");
+        nativeDb.runSync('DELETE FROM sync_outbox');
       } catch {
         // Fall back
       }
@@ -425,10 +425,9 @@ class OfflineSyncEngine {
         const nativeDb = this.db as {
           getAllSync: (sql: string, params: unknown[]) => Array<Record<string, unknown>>;
         };
-        const rows = nativeDb.getAllSync(
-          'SELECT data_json FROM offline_cache WHERE key = ?',
-          [fullKey]
-        );
+        const rows = nativeDb.getAllSync('SELECT data_json FROM offline_cache WHERE key = ?', [
+          fullKey,
+        ]);
         if (rows.length > 0) {
           try {
             return JSON.parse(String(rows[0].data_json)) as T;

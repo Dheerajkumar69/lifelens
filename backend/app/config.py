@@ -28,7 +28,9 @@ class Settings(BaseSettings):
     # Auth
     SECRET_KEY: str = _DEV_JWT_SECRET
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30  # Short-lived access token; refreshed via /api/auth/refresh
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+    REFRESH_COOKIE_NAME: str = "lifelens_refresh_token"
 
     # App
     ENVIRONMENT: str = "development"
@@ -38,6 +40,13 @@ class Settings(BaseSettings):
 
     # CORS
     FRONTEND_URL: str = "http://localhost:5173"
+    APP_PUBLIC_URL: str = "https://app.lifelens.ai"
+
+    # Transactional Email
+    EMAIL_PROVIDER: str = "console"  # console | resend | sendgrid | postmark
+    EMAIL_FROM: str = "LifeLens AI <noreply@lifelens.ai>"
+    EMAIL_API_KEY: str | None = None
+    ALLOWED_ORIGINS: str = ""  # Comma-separated explicit origins for production
 
     # AI & LLM Companion Settings
     GEMINI_API_KEY: str | None = None
@@ -49,11 +58,22 @@ class Settings(BaseSettings):
     # Automated Ingestion & Webhooks
     FINANCIAL_WEBHOOK_SECRET: str = _DEV_WEBHOOK_SECRET
 
+    def parsed_allowed_origins(self) -> list[str]:
+        """Parse comma-separated ALLOWED_ORIGINS into normalized unique origin strings."""
+        origins: list[str] = []
+        seen: set[str] = set()
+        for raw in self.ALLOWED_ORIGINS.split(","):
+            cleaned = raw.strip().rstrip("/")
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                origins.append(cleaned)
+        return origins
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         # Development/test may use the documented placeholder; any deployed
         # environment must supply real secrets explicitly.
-        if self.ENVIRONMENT.lower() not in ("development", "testing", "test"):
+        if self.ENVIRONMENT.strip().lower() not in ("development", "testing", "test"):
             if self.SECRET_KEY in ("", _DEV_JWT_SECRET) or len(self.SECRET_KEY) < 32:
                 raise ValueError(
                     "SECRET_KEY must be set to a random value of at least 32 characters "
@@ -63,6 +83,22 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "FINANCIAL_WEBHOOK_SECRET must be set to a random value of at least "
                     "32 characters when ENVIRONMENT is not development/testing."
+                )
+            supported_providers = ("console", "resend", "sendgrid", "postmark")
+            if self.EMAIL_PROVIDER.lower() not in supported_providers:
+                raise ValueError(
+                    f"EMAIL_PROVIDER must be one of {supported_providers}."
+                )
+            if self.EMAIL_PROVIDER.lower() != "console" and not (
+                self.EMAIL_API_KEY and self.EMAIL_API_KEY.strip()
+            ):
+                raise ValueError(
+                    "EMAIL_API_KEY must be set when EMAIL_PROVIDER is not 'console'."
+                )
+            if "*" in self.parsed_allowed_origins():
+                raise ValueError(
+                    "ALLOWED_ORIGINS cannot contain '*' when ENVIRONMENT is not "
+                    "development/testing because allow_credentials=True."
                 )
 
     model_config = {

@@ -146,12 +146,7 @@ export function FocusTimerModal({ visible, onClose, onSuccess }: FocusTimerModal
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="fade"
-      transparent
-      onRequestClose={handleResetAndClose}
-    >
+    <Modal visible={visible} animationType="fade" transparent onRequestClose={handleResetAndClose}>
       <KeyboardAvoidingView
         style={styles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -203,8 +198,8 @@ export function FocusTimerModal({ visible, onClose, onSuccess }: FocusTimerModal
                   {timerState === 'running'
                     ? 'In Flow'
                     : timerState === 'paused'
-                    ? 'Paused'
-                    : 'Ready'}
+                      ? 'Paused'
+                      : 'Ready'}
                 </Text>
               </View>
 

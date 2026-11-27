@@ -17,8 +17,8 @@ export default function DashboardEmpty({ onAddEntry }: DashboardEmptyProps) {
       </View>
       <Text style={styles.title}>Start building your Life Score</Text>
       <Text style={styles.description}>
-        Add your first entry to begin tracking your sleep, productivity, health, and
-        finances. Your personalized insights will appear here.
+        Add your first entry to begin tracking your sleep, productivity, health, and finances. Your
+        personalized insights will appear here.
       </Text>
       <Pressable style={styles.button} onPress={onAddEntry}>
         <Ionicons name="add" size={20} color="#000000" />

@@ -34,9 +34,7 @@ export function StarRating({
     <View style={styles.container}>
       <View style={styles.labelRow}>
         <Text style={styles.label}>{label}</Text>
-        <Text style={styles.ratingText}>
-          {labels[value] ?? `${value}/${maxStars}`}
-        </Text>
+        <Text style={styles.ratingText}>{labels[value] ?? `${value}/${maxStars}`}</Text>
       </View>
 
       <View style={styles.starsRow}>
@@ -98,4 +96,3 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
 });
-

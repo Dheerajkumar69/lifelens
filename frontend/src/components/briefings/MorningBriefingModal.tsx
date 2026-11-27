@@ -104,7 +104,12 @@ export function MorningBriefingModal({
       const parts = briefing.date.split('-');
       if (parts.length === 3) {
         const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+        return d.toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        });
       }
     } catch {
       // fallback
@@ -190,9 +195,7 @@ export function MorningBriefingModal({
             <View style={[styles.scoreDial, { borderColor: tierColor }]}>
               <Text style={[styles.scoreNumber, { color: tierColor }]}>{recScore ?? '—'}</Text>
               <Text style={styles.scoreUnit}>/100</Text>
-              <Text style={[styles.tierBadge, { color: tierColor }]}>
-                {tierName}
-              </Text>
+              <Text style={[styles.tierBadge, { color: tierColor }]}>{tierName}</Text>
             </View>
           </View>
 
@@ -557,4 +560,3 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
-

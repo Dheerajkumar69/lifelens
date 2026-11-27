@@ -25,11 +25,7 @@ export const experimentsApi = {
     return res;
   },
 
-  list: async (
-    status?: ExperimentStatus,
-    page = 1,
-    pageSize = 20
-  ): Promise<Experiment[]> => {
+  list: async (status?: ExperimentStatus, page = 1, pageSize = 20): Promise<Experiment[]> => {
     const params = new URLSearchParams();
     if (status) params.set('status', status);
     params.set('page', String(page));
@@ -79,10 +75,7 @@ export const experimentsApi = {
     return apiPost(`/api/experiments/${experimentId}/evaluate`, {});
   },
 
-  complete: async (
-    experimentId: string,
-    data: ExperimentCompleteRequest
-  ): Promise<Experiment> => {
+  complete: async (experimentId: string, data: ExperimentCompleteRequest): Promise<Experiment> => {
     const res = await apiPost<Experiment>(`/api/experiments/${experimentId}/complete`, data);
     queryCache.invalidate('dashboard');
     queryCache.invalidate('experiments');

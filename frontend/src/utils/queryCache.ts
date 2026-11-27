@@ -27,21 +27,14 @@ class QueryCacheManager {
   private inFlight = new Map<string, Promise<unknown>>();
   private subscribers = new Map<string, Set<(data: unknown) => void>>();
 
-  private readonly DEFAULT_STALE_MS = 2 * 60 * 1000;      // 2 minutes
-  private readonly DEFAULT_MAX_CACHE_MS = 15 * 60 * 1000;  // 15 minutes
+  private readonly DEFAULT_STALE_MS = 2 * 60 * 1000; // 2 minutes
+  private readonly DEFAULT_MAX_CACHE_MS = 15 * 60 * 1000; // 15 minutes
 
   /**
    * Fetches data with SWR caching semantics.
    */
-  async fetch<T>(
-    key: string,
-    fetcher: () => Promise<T>,
-    options: QueryOptions = {}
-  ): Promise<T> {
-    const {
-      staleTime = this.DEFAULT_STALE_MS,
-      forceRefresh = false,
-    } = options;
+  async fetch<T>(key: string, fetcher: () => Promise<T>, options: QueryOptions = {}): Promise<T> {
+    const { staleTime = this.DEFAULT_STALE_MS, forceRefresh = false } = options;
 
     const now = Date.now();
     const cached = this.cache.get(key) as CacheEntry<T> | undefined;

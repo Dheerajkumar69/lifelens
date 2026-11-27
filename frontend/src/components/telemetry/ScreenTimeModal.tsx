@@ -33,7 +33,11 @@ interface ScreenTimeModalProps {
   onSuccess?: () => void;
 }
 
-const PRESET_APPS: readonly { name: string; category: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+const PRESET_APPS: readonly {
+  name: string;
+  category: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
   { name: 'Instagram', category: 'Social Media', icon: 'logo-instagram' },
   { name: 'YouTube', category: 'Entertainment', icon: 'logo-youtube' },
   { name: 'Slack', category: 'Productivity', icon: 'chatbubbles-outline' },
@@ -85,7 +89,7 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
     }
   }, [visible]);
 
-  const handleSelectPreset = (preset: typeof PRESET_APPS[0]) => {
+  const handleSelectPreset = (preset: (typeof PRESET_APPS)[0]) => {
     setAppName(preset.name);
     setAppCategory(preset.category);
     setCustomAppName('');
@@ -158,12 +162,7 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.overlay}
@@ -177,7 +176,9 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
               </View>
               <View>
                 <Text style={styles.title}>Digital Habits & Screen Tracker</Text>
-                <Text style={styles.subtitle}>Native unlocks, app sessions & distraction index</Text>
+                <Text style={styles.subtitle}>
+                  Native unlocks, app sessions & distraction index
+                </Text>
               </View>
             </View>
             <IconButton
@@ -209,8 +210,8 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
                         distractionIndex > 0.6
                           ? '#FF5A5F'
                           : distractionIndex > 0.3
-                          ? '#FF9F43'
-                          : '#00D4AA',
+                            ? '#FF9F43'
+                            : '#00D4AA',
                     },
                   ]}
                 >
@@ -224,7 +225,8 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
               <View style={styles.lateNightBanner}>
                 <Ionicons name="moon-outline" size={16} color="#FF9F43" />
                 <Text style={styles.lateNightText}>
-                  Late-Night Active Window (22:00–05:59). Sessions logged now are automatically tagged to assess sleep disruption risk.
+                  Late-Night Active Window (22:00–05:59). Sessions logged now are automatically
+                  tagged to assess sleep disruption risk.
                 </Text>
               </View>
             )}
@@ -238,22 +240,14 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
                   <Pressable
                     key={p.name}
                     onPress={() => handleSelectPreset(p)}
-                    style={[
-                      styles.presetPill,
-                      isSel && styles.presetPillSelected,
-                    ]}
+                    style={[styles.presetPill, isSel && styles.presetPillSelected]}
                   >
                     <Ionicons
                       name={p.icon}
                       size={14}
                       color={isSel ? colors.background : colors.textPrimary}
                     />
-                    <Text
-                      style={[
-                        styles.presetText,
-                        isSel && styles.presetTextSelected,
-                      ]}
-                    >
+                    <Text style={[styles.presetText, isSel && styles.presetTextSelected]}>
                       {p.name}
                     </Text>
                   </Pressable>
@@ -283,17 +277,9 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
                   <Pressable
                     key={cat}
                     onPress={() => setAppCategory(cat)}
-                    style={[
-                      styles.categoryPill,
-                      isSel && styles.categoryPillSelected,
-                    ]}
+                    style={[styles.categoryPill, isSel && styles.categoryPillSelected]}
                   >
-                    <Text
-                      style={[
-                        styles.categoryText,
-                        isSel && styles.categoryTextSelected,
-                      ]}
-                    >
+                    <Text style={[styles.categoryText, isSel && styles.categoryTextSelected]}>
                       {cat}
                     </Text>
                   </Pressable>
@@ -308,16 +294,10 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
                 <Pressable
                   key={mins}
                   onPress={() => setDurationMinutes(mins)}
-                  style={[
-                    styles.durPill,
-                    durationMinutes === mins && styles.durPillSelected,
-                  ]}
+                  style={[styles.durPill, durationMinutes === mins && styles.durPillSelected]}
                 >
                   <Text
-                    style={[
-                      styles.durText,
-                      durationMinutes === mins && styles.durTextSelected,
-                    ]}
+                    style={[styles.durText, durationMinutes === mins && styles.durTextSelected]}
                   >
                     {mins}m
                   </Text>
@@ -329,20 +309,21 @@ export function ScreenTimeModal({ visible, onClose, onSuccess }: ScreenTimeModal
             {screenState && screenState.sessions.length > 0 && (
               <View style={styles.recentWrap}>
                 <Text style={styles.sectionLabel}>SESSIONS LOGGED TODAY</Text>
-                {screenState.sessions.slice(-4).reverse().map((s, idx) => (
-                  <View key={idx} style={styles.sessionItem}>
-                    <View style={styles.sessionMain}>
-                      <Text style={styles.sessionName}>{s.appName}</Text>
-                      <Text style={styles.sessionCat}>{s.appCategory}</Text>
+                {screenState.sessions
+                  .slice(-4)
+                  .reverse()
+                  .map((s, idx) => (
+                    <View key={idx} style={styles.sessionItem}>
+                      <View style={styles.sessionMain}>
+                        <Text style={styles.sessionName}>{s.appName}</Text>
+                        <Text style={styles.sessionCat}>{s.appCategory}</Text>
+                      </View>
+                      <View style={styles.sessionRight}>
+                        <Text style={styles.sessionDur}>{s.durationMinutes} mins</Text>
+                        {s.isLateNight && <Text style={styles.sessionLate}>🌙 Late-Night</Text>}
+                      </View>
                     </View>
-                    <View style={styles.sessionRight}>
-                      <Text style={styles.sessionDur}>{s.durationMinutes} mins</Text>
-                      {s.isLateNight && (
-                        <Text style={styles.sessionLate}>🌙 Late-Night</Text>
-                      )}
-                    </View>
-                  </View>
-                ))}
+                  ))}
               </View>
             )}
 

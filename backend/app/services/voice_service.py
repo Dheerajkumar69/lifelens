@@ -27,6 +27,7 @@ except ImportError:
         HTTP_400_BAD_REQUEST = 400
         HTTP_413_REQUEST_ENTITY_TOO_LARGE = 413
         HTTP_500_INTERNAL_SERVER_ERROR = 500
+        HTTP_503_SERVICE_UNAVAILABLE = 503
 
 from app.config import get_settings
 from app.ai.voice_utils import (
@@ -69,6 +70,13 @@ async def transcribe_audio(
             language="en",
             duration_seconds=round(max(1.0, len(file_bytes) / 32000.0), 2),
             confidence=0.98,
+        )
+
+    # 0. Fail fast with a clear error when no STT provider is configured
+    if not settings.OPENAI_API_KEY and not settings.GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Voice transcription requires an API key — configure it in Settings",
         )
 
     # 1. Attempt OpenAI Whisper API if key is configured and httpx available
@@ -159,20 +167,10 @@ async def transcribe_audio(
         except Exception:
             pass
 
-    # 3. Local Deterministic Fallback
-    # Derive duration estimate from bytes (assuming ~32 KB/sec average voice rate)
-    duration_est = round(max(1.0, len(file_bytes) / 32000.0), 2)
-
-    # Inspect if text was encoded or provide an intelligent life analytics inquiry
-    fallback_text = (
-        "Why am I tired today? Can you analyze my recent sleep duration, bedtime variance, and late-night screen time?"
-    )
-
-    return VoiceTranscribeResponse(
-        text=fallback_text,
-        language="en",
-        duration_seconds=duration_est,
-        confidence=0.85,
+    # 3. No silent hardcoded fallback: all configured STT providers failed or were unreachable
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Voice transcription failed: speech-to-text provider is unavailable.",
     )
 
 
@@ -225,22 +223,21 @@ async def synthesize_speech(
                         mime_type="audio/mpeg",
                         duration_estimate_seconds=duration_est,
                         cleaned_text=cleaned,
+                        tts_available=True,
+                        unavailable_reason=None,
                     )
         except Exception:
             pass
 
-    # 2. Local Fallback: Generate valid PCM WAV tone/chime with matching duration
-    # Cap simulated audio tone duration at 3.0s to keep payload compact
-    sim_duration = min(duration_est, 3.0)
-    wav_bytes = generate_synthesized_wav(duration_seconds=sim_duration)
-    b64 = base64.b64encode(wav_bytes).decode("utf-8")
-
+    # 2. No silent WAV fallback: report TTS unavailability explicitly
     return VoiceSynthesizeResponse(
-        audio_base64=b64,
-        format="wav",
-        mime_type="audio/wav",
+        audio_base64=None,
+        format="none",
+        mime_type="",
         duration_estimate_seconds=duration_est,
         cleaned_text=cleaned,
+        tts_available=False,
+        unavailable_reason="Voice synthesis unavailable",
     )
 
 
@@ -299,6 +296,8 @@ async def process_voice_chat(
         spoken_text=tts_result.cleaned_text,
         audio_base64=tts_result.audio_base64,
         format=tts_result.format,
+        tts_available=tts_result.tts_available,
+        tts_error=tts_result.unavailable_reason,
         tool_calls=chat_result.get("tool_calls"),
         cards=chat_result.get("cards"),
         disclaimer=chat_result.get("disclaimer"),

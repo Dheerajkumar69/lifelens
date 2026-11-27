@@ -1,12 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import {
-  View,
-  TouchableOpacity,
-  StyleSheet,
-  Animated,
-  Easing,
-  Platform,
-} from 'react-native';
+import { View, TouchableOpacity, StyleSheet, Animated, Easing, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@/src/theme/colors';
 import type { VoiceState } from '@/src/services/voiceService';
@@ -20,12 +13,7 @@ interface PulsingVoiceOrbProps {
   size?: number;
 }
 
-export function PulsingVoiceOrb({
-  state,
-  volume,
-  onPress,
-  size = 140,
-}: PulsingVoiceOrbProps) {
+export function PulsingVoiceOrb({ state, volume, onPress, size = 140 }: PulsingVoiceOrbProps) {
   // Animation values
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const rippleAnim = useRef(new Animated.Value(1)).current;
@@ -160,10 +148,7 @@ export function PulsingVoiceOrb({
             borderRadius: size / 2,
             backgroundColor: `${orbColor}20`,
             borderColor: `${orbColor}50`,
-            transform: [
-              { scale: pulseAnim },
-              { rotate: state === 'PROCESSING' ? spin : '0deg' },
-            ],
+            transform: [{ scale: pulseAnim }, { rotate: state === 'PROCESSING' ? spin : '0deg' }],
           },
         ]}
       >
@@ -219,4 +204,3 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
 });
-

@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import time
+import uuid
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from fastapi import HTTPException, status, Depends
@@ -13,6 +15,10 @@ settings = get_settings()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
+# Bounded in-memory fallback for revoked refresh token JTIs when Redis is unavailable
+_mem_revoked_refresh: dict[str, float] = {}
+_MAX_MEM_REVOKED_REFRESH = 5000
+
 
 def hash_password(password: str) -> str:
     """Hash a plain-text password using bcrypt."""
@@ -26,16 +32,96 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def create_access_token(user_id: str, token_version: int = 0) -> str:
     """
-    Create a JWT access token with user_id as subject.
+    Create a short-lived JWT access token with user_id as subject.
     token_version is embedded so that password changes invalidate old tokens.
     """
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode = {
         "sub": str(user_id),
         "ver": token_version,   # P7: version field
+        "type": "access",
         "exp": expire,
     }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def create_refresh_token(user_id: str, token_version: int = 0) -> tuple[str, str, int]:
+    """
+    Create a long-lived JWT refresh token with a unique JTI for rotation/revocation.
+    Returns (encoded_token, jti, ttl_seconds).
+    """
+    jti = str(uuid.uuid4())
+    ttl_seconds = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
+    expire = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
+    to_encode = {
+        "sub": str(user_id),
+        "ver": token_version,
+        "type": "refresh",
+        "jti": jti,
+        "exp": expire,
+    }
+    token = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return token, jti, ttl_seconds
+
+
+def decode_refresh_token(token: str) -> dict:
+    """Decode and validate a refresh token's signature, expiry, type, sub, and jti."""
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid or expired refresh token.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    except JWTError:
+        raise credentials_exception
+
+    if payload.get("type") != "refresh":
+        raise credentials_exception
+    if not payload.get("sub") or not payload.get("jti"):
+        raise credentials_exception
+    return payload
+
+
+def revoke_refresh_jti(jti: str, ttl_seconds: int) -> None:
+    """Mark a refresh token JTI as revoked for its remaining lifetime."""
+    from app.cache.redis_client import redis_client, REDIS_AVAILABLE
+
+    ttl = max(int(ttl_seconds), 1)
+    if REDIS_AVAILABLE and redis_client:
+        try:
+            redis_client.setex(f"revoked_refresh:{jti}", ttl, "1")
+            return
+        except Exception:
+            pass
+
+    now = time.monotonic()
+    expired = [k for k, exp in _mem_revoked_refresh.items() if exp < now]
+    for k in expired:
+        _mem_revoked_refresh.pop(k, None)
+    if len(_mem_revoked_refresh) >= _MAX_MEM_REVOKED_REFRESH:
+        oldest = min(_mem_revoked_refresh, key=lambda k: _mem_revoked_refresh[k])
+        _mem_revoked_refresh.pop(oldest, None)
+    _mem_revoked_refresh[jti] = now + ttl
+
+
+def is_refresh_jti_revoked(jti: str) -> bool:
+    """Return True if a refresh token JTI has been rotated or logged out."""
+    from app.cache.redis_client import redis_client, REDIS_AVAILABLE
+
+    if REDIS_AVAILABLE and redis_client:
+        try:
+            if redis_client.get(f"revoked_refresh:{jti}") is not None:
+                return True
+        except Exception:
+            pass
+
+    exp = _mem_revoked_refresh.get(jti)
+    if exp is not None:
+        if exp >= time.monotonic():
+            return True
+        _mem_revoked_refresh.pop(jti, None)
+    return False
 
 
 async def get_current_user(
@@ -64,6 +150,8 @@ async def get_current_user(
 
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("type", "access") != "access":
+            raise credentials_exception
         user_id: str | None = payload.get("sub")
         token_ver: int = payload.get("ver", 0)
         if user_id is None:

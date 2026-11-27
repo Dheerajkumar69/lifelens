@@ -9,9 +9,9 @@ import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { colors }  from '@/src/theme/colors';
+import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
-import { radius }  from '@/src/theme/radius';
+import { radius } from '@/src/theme/radius';
 
 function getGreeting(): string {
   const h = new Date().getHours();
@@ -38,8 +38,8 @@ export default function DashboardHeader({
   const today = new Date();
   const dateLabel = today.toLocaleDateString('en-US', {
     weekday: 'long',
-    month:   'short',
-    day:     'numeric',
+    month: 'short',
+    day: 'numeric',
   });
 
   return (

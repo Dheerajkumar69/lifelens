@@ -21,4 +21,3 @@ export {
   formatDate,
   getShortDate,
 } from './dashboard.utils';
-

@@ -17,17 +17,17 @@ import {
   ViewStyle,
 } from 'react-native';
 
-import { colors }  from '@/src/theme/colors';
-import { radius }  from '@/src/theme/radius';
+import { colors } from '@/src/theme/colors';
+import { radius } from '@/src/theme/radius';
 import { spacing } from '@/src/theme/spacing';
 
 type InputProps = TextInputProps & {
-  label?:          string;
-  icon?:           ReactNode;
-  rightIcon?:      ReactNode;
-  error?:          string;
+  label?: string;
+  icon?: ReactNode;
+  rightIcon?: ReactNode;
+  error?: string;
   containerStyle?: StyleProp<ViewStyle>;
-  variant?:        'dark' | 'light' | 'default';
+  variant?: 'dark' | 'light' | 'default';
 };
 
 export function Input({
@@ -46,18 +46,14 @@ export function Input({
 
   return (
     <View style={[styles.container, containerStyle]}>
-      {label && (
-        <Text style={styles.label}>
-          {label}
-        </Text>
-      )}
+      {label && <Text style={styles.label}>{label}</Text>}
 
       <View
         style={[
           styles.inputWrapper,
           variant === 'dark' && { backgroundColor: colors.surfaceSoft },
           focused && styles.focused,
-          !!error  && styles.errorBorder,
+          !!error && styles.errorBorder,
         ]}
       >
         {icon && <View style={styles.iconContainer}>{icon}</View>}
@@ -65,7 +61,7 @@ export function Input({
         <TextInput
           style={[
             styles.input,
-            icon      ? styles.inputWithIcon      : undefined,
+            icon ? styles.inputWithIcon : undefined,
             rightIcon ? styles.inputWithRightIcon : undefined,
             style,
           ]}
@@ -81,9 +77,7 @@ export function Input({
           {...props}
         />
 
-        {rightIcon && (
-          <View style={styles.rightIconContainer}>{rightIcon}</View>
-        )}
+        {rightIcon && <View style={styles.rightIconContainer}>{rightIcon}</View>}
       </View>
 
       {error && <Text style={styles.errorText}>{error}</Text>}

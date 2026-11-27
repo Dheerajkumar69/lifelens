@@ -59,7 +59,7 @@ export function SleepTrackerModal({ visible, onClose, onSuccess }: SleepTrackerM
   // Stage breakdown preview
   const stageEstimates = useMemo(() => {
     const totalMins = durationHours * 60;
-    const deepMins = Math.round(totalMins * 0.20);
+    const deepMins = Math.round(totalMins * 0.2);
     const remMins = Math.round(totalMins * 0.22);
     const awakeMins = Math.round(totalMins * 0.05);
     const coreMins = Math.max(0, totalMins - deepMins - remMins - awakeMins);
@@ -113,12 +113,7 @@ export function SleepTrackerModal({ visible, onClose, onSuccess }: SleepTrackerM
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.overlay}
@@ -132,7 +127,9 @@ export function SleepTrackerModal({ visible, onClose, onSuccess }: SleepTrackerM
               </View>
               <View>
                 <Text style={styles.title}>Native Sleep Tracker</Text>
-                <Text style={styles.subtitle}>Circadian drift, sleep stages & resting heart rate</Text>
+                <Text style={styles.subtitle}>
+                  Circadian drift, sleep stages & resting heart rate
+                </Text>
               </View>
             </View>
             <IconButton
@@ -153,8 +150,15 @@ export function SleepTrackerModal({ visible, onClose, onSuccess }: SleepTrackerM
               <View style={styles.summaryDivider} />
               <View style={styles.summaryCol}>
                 <Text style={styles.summaryLabel}>Circadian Drift</Text>
-                <Text style={[styles.summaryValue, { color: circadian.phaseShift === 'aligned' ? '#00D4AA' : '#FF9F43' }]}>
-                  {circadian.driftMinutes > 0 ? `+${circadian.driftMinutes}m` : `${circadian.driftMinutes}m`}
+                <Text
+                  style={[
+                    styles.summaryValue,
+                    { color: circadian.phaseShift === 'aligned' ? '#00D4AA' : '#FF9F43' },
+                  ]}
+                >
+                  {circadian.driftMinutes > 0
+                    ? `+${circadian.driftMinutes}m`
+                    : `${circadian.driftMinutes}m`}
                 </Text>
               </View>
               <View style={styles.summaryDivider} />
@@ -227,20 +231,43 @@ export function SleepTrackerModal({ visible, onClose, onSuccess }: SleepTrackerM
                 On-device physiological ultradian cycles (90-min rhythm):
               </Text>
               <View style={styles.stageBar}>
-                <View style={[styles.stageSegment, { flex: stageEstimates.deepMins, backgroundColor: '#3A86FF' }]} />
-                <View style={[styles.stageSegment, { flex: stageEstimates.coreMins, backgroundColor: '#00D4AA' }]} />
-                <View style={[styles.stageSegment, { flex: stageEstimates.remMins, backgroundColor: '#8338EC' }]} />
-                <View style={[styles.stageSegment, { flex: stageEstimates.awakeMins, backgroundColor: '#FF5A5F' }]} />
+                <View
+                  style={[
+                    styles.stageSegment,
+                    { flex: stageEstimates.deepMins, backgroundColor: '#3A86FF' },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.stageSegment,
+                    { flex: stageEstimates.coreMins, backgroundColor: '#00D4AA' },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.stageSegment,
+                    { flex: stageEstimates.remMins, backgroundColor: '#8338EC' },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.stageSegment,
+                    { flex: stageEstimates.awakeMins, backgroundColor: '#FF5A5F' },
+                  ]}
+                />
               </View>
               <View style={styles.stageLegend}>
                 <Text style={styles.legendItem}>
-                  <Text style={{ color: '#3A86FF' }}>■</Text> Deep: {Math.round(stageEstimates.deepMins)}m
+                  <Text style={{ color: '#3A86FF' }}>■</Text> Deep:{' '}
+                  {Math.round(stageEstimates.deepMins)}m
                 </Text>
                 <Text style={styles.legendItem}>
-                  <Text style={{ color: '#00D4AA' }}>■</Text> Core: {Math.round(stageEstimates.coreMins)}m
+                  <Text style={{ color: '#00D4AA' }}>■</Text> Core:{' '}
+                  {Math.round(stageEstimates.coreMins)}m
                 </Text>
                 <Text style={styles.legendItem}>
-                  <Text style={{ color: '#8338EC' }}>■</Text> REM: {Math.round(stageEstimates.remMins)}m
+                  <Text style={{ color: '#8338EC' }}>■</Text> REM:{' '}
+                  {Math.round(stageEstimates.remMins)}m
                 </Text>
                 <Text style={styles.legendItem}>
                   <Text style={{ color: '#FF5A5F' }}>■</Text> Awake: {stageEstimates.awakeMins}m
@@ -255,10 +282,17 @@ export function SleepTrackerModal({ visible, onClose, onSuccess }: SleepTrackerM
                 <Text style={styles.circadianTitle}>Circadian Drift & Midpoint</Text>
               </View>
               <Text style={styles.circadianDesc}>
-                Sleep midpoint is at <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>{circadian.midpointTime}</Text>.
-                {circadian.phaseShift === 'delay' && ` You are experiencing a +${circadian.driftMinutes}m phase delay relative to standard 23:00 bedtime.`}
-                {circadian.phaseShift === 'advance' && ` You have a ${Math.abs(circadian.driftMinutes)}m phase advance relative to standard 23:00 bedtime.`}
-                {circadian.phaseShift === 'aligned' && ' Your sleep window is closely aligned with circadian baseline.'}
+                Sleep midpoint is at{' '}
+                <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>
+                  {circadian.midpointTime}
+                </Text>
+                .
+                {circadian.phaseShift === 'delay' &&
+                  ` You are experiencing a +${circadian.driftMinutes}m phase delay relative to standard 23:00 bedtime.`}
+                {circadian.phaseShift === 'advance' &&
+                  ` You have a ${Math.abs(circadian.driftMinutes)}m phase advance relative to standard 23:00 bedtime.`}
+                {circadian.phaseShift === 'aligned' &&
+                  ' Your sleep window is closely aligned with circadian baseline.'}
               </Text>
             </View>
 

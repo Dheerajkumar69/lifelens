@@ -26,6 +26,7 @@ from app.utils.ingestion_utils import (
 from app.services import telemetry_service
 from app.schemas.ingestion import (
     HealthIngestPayload,
+    HealthBatchIngestPayload,
     UsageIngestPayload,
     SmsIngestPayload,
     StatementIngestPayload,
@@ -120,19 +121,14 @@ async def toggle_connector(
 # 2. HealthKit & Health Connect Ingestion
 # ============================================================================
 
-async def ingest_health_data(
-    db: AsyncSession, user_id: str, payload: HealthIngestPayload
-) -> SyncResultResponse:
+async def _apply_health_record(
+    db: AsyncSession, uid: uuid.UUID, payload: HealthIngestPayload
+) -> tuple[str, int, int, int]:
     """
-    Ingests normalized sleep, activity, and vital metrics from a device tracker.
-
-    Every metric is optional, so a payload only touches the fields it actually
-    carries: a pedometer sync must not erase sleep, and a sleep sync must not
-    erase steps. Granular sleep intervals always win over a scalar
-    ``sleep_hours`` because their durations are derived from timestamps.
+    Applies a single HealthIngestPayload to DailyEntry and SleepInterval without
+    committing or writing connector logs. Returns (source_type, entries_updated,
+    stored_intervals, dedup_intervals).
     """
-    uid = _to_uuid(user_id)
-    synced_at = datetime.now(timezone.utc)
     bedtime = _parse_bedtime(payload.sleep_bedtime)
     entries_updated = 0
 
@@ -233,9 +229,18 @@ async def ingest_health_data(
             )
             entries_updated = 1
 
-    records_ingested = entries_updated + stored_intervals
+    return source_type, entries_updated, stored_intervals, dedup_intervals
 
-    # Update connector state, creating it on first use.
+
+async def _upsert_connector_and_log(
+    db: AsyncSession,
+    uid: uuid.UUID,
+    source_type: str,
+    synced_at: datetime,
+    records_ingested: int,
+    dedup_count: int,
+    details: dict,
+) -> None:
     c_stmt = select(DataConnector).where(
         and_(DataConnector.user_id == uid, DataConnector.connector_type == source_type)
     )
@@ -265,18 +270,40 @@ async def ingest_health_data(
         connector_type=source_type,
         status=SyncLogStatus.SUCCESS.value,
         records_ingested=records_ingested,
-        records_deduplicated=dedup_intervals,
-        details_json=json.dumps(
-            {
-                "date": str(payload.date),
-                "sleep_hours": payload.sleep_hours,
-                "steps": payload.steps,
-                "resting_heart_rate": payload.resting_heart_rate,
-                "sleep_intervals": stored_intervals,
-            }
-        ),
+        records_deduplicated=dedup_count,
+        details_json=json.dumps(details),
     )
     db.add(log)
+
+
+async def ingest_health_data(
+    db: AsyncSession, user_id: str, payload: HealthIngestPayload
+) -> SyncResultResponse:
+    """
+    Ingests normalized sleep, activity, and vital metrics from a device tracker.
+
+    Every metric is optional, so a payload only touches the fields it actually
+    carries: a pedometer sync must not erase sleep, and a sleep sync must not
+    erase steps. Granular sleep intervals always win over a scalar
+    ``sleep_hours`` because their durations are derived from timestamps.
+    """
+    uid = _to_uuid(user_id)
+    synced_at = datetime.now(timezone.utc)
+    source_type, entries_updated, stored_intervals, dedup_intervals = await _apply_health_record(
+        db, uid, payload
+    )
+    records_ingested = entries_updated + stored_intervals
+    details = {
+        "date": str(payload.date),
+        "source_app": payload.source_app,
+        "sleep_hours": payload.sleep_hours,
+        "steps": payload.steps,
+        "resting_heart_rate": payload.resting_heart_rate,
+        "sleep_intervals": stored_intervals,
+    }
+    await _upsert_connector_and_log(
+        db, uid, source_type, synced_at, records_ingested, dedup_intervals, details
+    )
     await db.commit()
 
     return SyncResultResponse(
@@ -285,13 +312,59 @@ async def ingest_health_data(
         records_ingested=records_ingested,
         records_deduplicated=dedup_intervals,
         daily_entries_updated=entries_updated,
-        details={
-            "date": str(payload.date),
-            "sleep_hours": payload.sleep_hours,
-            "steps": payload.steps,
-            "resting_heart_rate": payload.resting_heart_rate,
-            "sleep_intervals": stored_intervals,
-        },
+        details=details,
+        synced_at=synced_at,
+    )
+
+
+async def ingest_health_batch(
+    db: AsyncSession, user_id: str, payload: HealthBatchIngestPayload
+) -> SyncResultResponse:
+    """
+    Batch-ingests multiple daily HealthIngestPayload records (e.g. 7 or 30 days
+    from Android Health Connect / Google Fit) in a single transaction.
+    """
+    uid = _to_uuid(user_id)
+    synced_at = datetime.now(timezone.utc)
+    total_entries = 0
+    total_intervals = 0
+    total_dedup = 0
+    primary_source = DataConnectorType.GOOGLE_HEALTH_CONNECT.value
+    source_apps: set[str] = set()
+    dates: list[str] = []
+
+    for idx, record in enumerate(payload.records):
+        src, entries_updated, stored_intervals, dedup_intervals = await _apply_health_record(
+            db, uid, record
+        )
+        if idx == 0:
+            primary_source = src
+        total_entries += entries_updated
+        total_intervals += stored_intervals
+        total_dedup += dedup_intervals
+        if record.source_app:
+            source_apps.add(record.source_app)
+        dates.append(str(record.date))
+
+    records_ingested = total_entries + total_intervals
+    details = {
+        "days_processed": len(payload.records),
+        "date_range": [min(dates), max(dates)] if dates else [],
+        "source_apps": sorted(source_apps),
+        "sleep_intervals": total_intervals,
+    }
+    await _upsert_connector_and_log(
+        db, uid, primary_source, synced_at, records_ingested, total_dedup, details
+    )
+    await db.commit()
+
+    return SyncResultResponse(
+        success=records_ingested > 0 or total_dedup > 0,
+        connector_type=primary_source,
+        records_ingested=records_ingested,
+        records_deduplicated=total_dedup,
+        daily_entries_updated=total_entries,
+        details=details,
         synced_at=synced_at,
     )
 
@@ -602,7 +675,7 @@ async def ingest_statement_data(
 
     if not items:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No valid debit transactions found in bank statement."
         )
 

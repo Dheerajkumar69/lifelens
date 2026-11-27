@@ -16,10 +16,11 @@ import type {
   SyncResultResponse,
 } from '@/src/types/api.types';
 import { ingestionApi } from '@/src/services/api';
+import { readHealthConnectDays } from '@/src/services/healthConnectBridge';
 
 export interface RawSleepSample {
   startDate: string; // ISO string
-  endDate: string;   // ISO string
+  endDate: string; // ISO string
   stage: 'CORE' | 'DEEP' | 'REM' | 'AWAKE' | 'IN_BED';
 }
 
@@ -127,16 +128,13 @@ export function calculateSleepMetrics(sleepSamples: RawSleepSample[]): {
  */
 export function normalizeHealthData(
   metrics: RawHealthMetrics,
-  sourceOverride?: 'APPLE_HEALTH' | 'GOOGLE_HEALTH_CONNECT' | 'MANUAL'
+  sourceOverride?: 'APPLE_HEALTH' | 'GOOGLE_HEALTH_CONNECT' | 'MANUAL',
+  sourceApp?: string | null
 ): HealthIngestPayload {
   const os = getPlatformOS();
   const source =
     sourceOverride ||
-    (os === 'ios'
-      ? 'APPLE_HEALTH'
-      : os === 'android'
-      ? 'GOOGLE_HEALTH_CONNECT'
-      : 'MANUAL');
+    (os === 'ios' ? 'APPLE_HEALTH' : os === 'android' ? 'GOOGLE_HEALTH_CONNECT' : 'MANUAL');
 
   const { totalSleepHours, sleepQuality, bedtime } = calculateSleepMetrics(metrics.sleepSamples);
 
@@ -149,6 +147,7 @@ export function normalizeHealthData(
   return {
     date: metrics.date,
     source,
+    source_app: sourceApp ?? null,
     sleep_hours: totalSleepHours,
     sleep_quality: sleepQuality,
     sleep_bedtime: bedtime,
@@ -203,6 +202,35 @@ export function generateSimulatedHealthMetrics(targetDate?: string): RawHealthMe
 }
 
 /**
+ * Reads multi-day health data from Android Health Connect (including Google Fit)
+ * and batch-ingests it into the LifeLens backend.
+ */
+export async function syncHealthConnectRange(
+  options: {
+    days?: number;
+    googleFitOnly?: boolean;
+  } = {}
+): Promise<SyncResultResponse> {
+  const days = options.days ?? 7;
+  const googleFitOnly = Boolean(options.googleFitOnly);
+  const dailyMetrics = await readHealthConnectDays(days, googleFitOnly);
+
+  if (dailyMetrics.length === 0) {
+    throw new Error(
+      googleFitOnly
+        ? `No Google Fit records found in Health Connect for the last ${days} day(s). Ensure "Sync Fit with Health Connect" is enabled in Google Fit.`
+        : `No Health Connect records found for the last ${days} day(s).`
+    );
+  }
+
+  const sourceApp = googleFitOnly ? 'Google Fit (Health Connect)' : 'Health Connect';
+  const payloads = dailyMetrics.map((m) =>
+    normalizeHealthData(m, 'GOOGLE_HEALTH_CONNECT', sourceApp)
+  );
+  return await ingestionApi.ingestHealthBatch({ records: payloads });
+}
+
+/**
  * Main Sync Pipeline: Pulls health metrics from native sensors (or simulation)
  * and transmits them to the LifeLens backend.
  */
@@ -210,8 +238,10 @@ export async function syncHealthMetrics(
   date?: string,
   forceSimulation = false
 ): Promise<SyncResultResponse> {
-  // Only an explicit demo/test call may fabricate health data.
   if (!forceSimulation) {
+    if (getPlatformOS() === 'android') {
+      return await syncHealthConnectRange({ days: 1, googleFitOnly: false });
+    }
     throw new Error(
       'Health sync is unavailable: this build has no HealthKit/Health Connect bridge. Log health metrics manually instead.'
     );

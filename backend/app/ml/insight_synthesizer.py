@@ -227,10 +227,12 @@ def generate_morning_briefing(
         # Budget risk
         bf = risk_forecast.budget_overrun
         if bf.risk_status in (BudgetRiskStatus.OVERRUN_IMMINENT, BudgetRiskStatus.DEFICIT_EXCEEDED):
+            from app.ml.risk_forecaster import format_currency_amount
+            bf_currency = getattr(bf, "currency", "INR")
             risk_alerts.append({
                 "type": "BUDGET",
                 "severity": "CRITICAL" if bf.risk_status == BudgetRiskStatus.DEFICIT_EXCEEDED else "WARNING",
-                "title": f"Budget Velocity Alert: ₹{bf.current_daily_velocity:,.0f}/day",
+                "title": f"Budget Velocity Alert: {format_currency_amount(bf.current_daily_velocity, bf_currency)}/day",
                 "message": bf.actionable_advice,
             })
 

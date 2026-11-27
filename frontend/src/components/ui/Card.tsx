@@ -10,35 +10,23 @@
 import { ReactNode } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
-import { colors }  from '@/src/theme/colors';
-import { radius }  from '@/src/theme/radius';
+import { colors } from '@/src/theme/colors';
+import { radius } from '@/src/theme/radius';
 import { shadows } from '@/src/theme/shadows';
 import { spacing } from '@/src/theme/spacing';
 
 type CardVariant = 'default' | 'elevated' | 'hero';
 
 type CardProps = {
-  children:   ReactNode;
-  style?:     StyleProp<ViewStyle>;
-  variant?:   CardVariant;
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  variant?: CardVariant;
   noPadding?: boolean;
 };
 
-export function Card({
-  children,
-  style,
-  variant    = 'default',
-  noPadding  = false,
-}: CardProps) {
+export function Card({ children, style, variant = 'default', noPadding = false }: CardProps) {
   return (
-    <View
-      style={[
-        styles.base,
-        styles[variant],
-        !noPadding && styles.padding,
-        style,
-      ]}
-    >
+    <View style={[styles.base, styles[variant], !noPadding && styles.padding, style]}>
       {children}
     </View>
   );

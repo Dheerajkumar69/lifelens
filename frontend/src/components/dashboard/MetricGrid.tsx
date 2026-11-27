@@ -8,15 +8,15 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 
-import { colors }  from '@/src/theme/colors';
+import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
-import { radius }  from '@/src/theme/radius';
+import { radius } from '@/src/theme/radius';
 import CircularProgress from './CircularProgress';
 import { ScoreBadge } from '@/src/components/ui/ScoreBadge';
 import { getScoreClassification } from '@/src/utils/scoreClassification';
 
 interface Metric {
-  name:  string;
+  name: string;
   score: number;
   color: string;
 }
@@ -29,7 +29,9 @@ export default function MetricGrid({ metrics = [] }: MetricGridProps) {
   if (metrics.length === 0) {
     return (
       <View style={styles.emptyContainer}>
-        <Text style={styles.emptyText}>No domain telemetry recorded yet. Log your first daily entry to generate scores.</Text>
+        <Text style={styles.emptyText}>
+          No domain telemetry recorded yet. Log your first daily entry to generate scores.
+        </Text>
       </View>
     );
   }
@@ -78,10 +80,10 @@ export default function MetricGrid({ metrics = [] }: MetricGridProps) {
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    flexWrap:      'wrap',
-    gap:           spacing.md,
+    flexWrap: 'wrap',
+    gap: spacing.md,
     marginHorizontal: spacing.lg,
-    marginBottom:  spacing.md,
+    marginBottom: spacing.md,
   },
   emptyContainer: {
     backgroundColor: colors.surface,
@@ -100,40 +102,40 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   card: {
-    width:            '47.5%',
-    backgroundColor:  colors.surface,
-    borderRadius:     radius.xl,
-    padding:          spacing.lg,
-    borderWidth:      1,
-    borderColor:      colors.border,
-    shadowColor:      colors.shadowWarm,
-    shadowOffset:     { width: 0, height: 2 },
-    shadowOpacity:    0.04,
-    shadowRadius:     6,
-    elevation:        1,
+    width: '47.5%',
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: colors.shadowWarm,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
   topRow: {
-    flexDirection:  'row',
-    alignItems:     'center',
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom:   spacing.md,
+    marginBottom: spacing.md,
   },
   name: {
-    fontSize:   14,
+    fontSize: 14,
     fontWeight: '700',
-    color:      colors.primaryText,
+    color: colors.primaryText,
   },
   scoreRow: {
     flexDirection: 'row',
-    alignItems:    'baseline',
+    alignItems: 'baseline',
   },
   score: {
-    fontSize:   26,
+    fontSize: 26,
     fontWeight: '800',
   },
   unit: {
-    fontSize:   11,
-    color:      colors.secondaryText,
+    fontSize: 11,
+    color: colors.secondaryText,
     marginLeft: 3,
     fontWeight: '600',
   },

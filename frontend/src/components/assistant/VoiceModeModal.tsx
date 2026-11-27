@@ -21,6 +21,11 @@ import { ChatDataCard } from './ChatDataCard';
 import { voiceService, type VoiceState } from '@/src/services/voiceService';
 import { voiceApi } from '@/src/services/api';
 import type { ChatCardPayload } from '@/src/types/api.types';
+import {
+  getTtsUnavailableToast,
+  getVoiceErrorToast,
+  VOICE_SYNTHESIS_UNAVAILABLE_TOAST,
+} from './voiceFeedback';
 
 interface VoiceModeModalProps {
   visible: boolean;
@@ -46,7 +51,29 @@ export function VoiceModeModal({
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(sessionId || null);
   const [statusMessage, setStatusMessage] = useState('Tap the orb to start speaking');
   const [isMuted, setIsMuted] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync session ID from props
   useEffect(() => {
@@ -151,31 +178,38 @@ export function VoiceModeModal({
         setAssistantSpokenReply(response.spoken_text || response.reply_text);
         setCards(response.cards || []);
 
-        // Speak the response if not muted
-        if (!isMuted) {
-          if (response.audio_base64) {
-            await voiceService.playAudioBase64(
-              response.audio_base64,
-              response.format === 'mp3' ? 'audio/mpeg' : 'audio/wav'
-            );
+        const ttsNotice = getTtsUnavailableToast(response);
+        if (response.audio_base64) {
+          const mimeType = response.format === 'mp3' ? 'audio/mpeg' : 'audio/wav';
+          setLastAudio({ base64: response.audio_base64, mimeType });
+          if (!isMuted) {
+            await voiceService.playAudioBase64(response.audio_base64, mimeType);
           } else {
-            await voiceService.speakText(response.spoken_text || response.reply_text);
+            setVoiceState('IDLE');
           }
         } else {
+          setLastAudio(null);
           setVoiceState('IDLE');
+          if (!isMuted && ttsNotice) {
+            showToast(ttsNotice);
+          }
         }
 
         setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 200);
-      } catch {
+      } catch (err: unknown) {
+        const msg = getVoiceErrorToast(err);
         setVoiceState('ERROR');
-        setStatusMessage('Voice request failed. Check your connection and tap to retry.');
+        setStatusMessage(msg);
+        showToast(msg);
       }
     }
   };
 
   const handleReplay = async () => {
-    if (assistantSpokenReply) {
-      await voiceService.speakText(assistantSpokenReply);
+    if (lastAudio) {
+      await voiceService.playAudioBase64(lastAudio.base64, lastAudio.mimeType);
+    } else if (assistantSpokenReply) {
+      showToast(VOICE_SYNTHESIS_UNAVAILABLE_TOAST);
     }
   };
 
@@ -227,6 +261,13 @@ export function VoiceModeModal({
         <View style={styles.statusBanner}>
           <Text style={styles.statusText}>{statusMessage}</Text>
         </View>
+
+        {toastMessage ? (
+          <View style={styles.toastBar} accessibilityRole="alert">
+            <Ionicons name="alert-circle" size={16} color={colors.error} />
+            <Text style={styles.toastText}>{toastMessage}</Text>
+          </View>
+        ) : null}
 
         {/* Central Orb & Waveform Section */}
         <View style={styles.orbSection}>
@@ -387,6 +428,27 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 13,
   },
+  toastBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: radius.md,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    gap: spacing.xs,
+  },
+  toastText: {
+    ...typography.secondary,
+    color: colors.error,
+    fontSize: 12,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
   orbSection: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -511,4 +573,3 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 });
-

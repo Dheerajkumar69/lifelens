@@ -48,7 +48,12 @@ export default function LoginRoute() {
   const handleLogin = async (email: string, password: string) => {
     try {
       await authApi.login(email, password);
-      router.replace('/(tabs)/home');
+      const me = await authApi.me().catch(() => null);
+      if (me && me.has_completed_onboarding === false) {
+        router.replace('/onboarding');
+      } else {
+        router.replace('/(tabs)/home');
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Login failed. Please try again.';
       const isNetwork =
@@ -169,7 +174,8 @@ export default function LoginRoute() {
             {resetStep === 1 ? (
               <>
                 <Text style={styles.modalSubtitle}>
-                  Enter the email associated with your LifeLens account to receive a secure recovery token:
+                  Enter the email associated with your LifeLens account to receive a secure recovery
+                  token:
                 </Text>
 
                 <Text style={styles.inputLabel}>Account Email</Text>
@@ -184,10 +190,7 @@ export default function LoginRoute() {
                 />
 
                 <View style={styles.modalActionRow}>
-                  <Pressable
-                    style={styles.cancelBtn}
-                    onPress={() => setResetModalVisible(false)}
-                  >
+                  <Pressable style={styles.cancelBtn} onPress={() => setResetModalVisible(false)}>
                     <Text style={styles.cancelBtnText}>Cancel</Text>
                   </Pressable>
 
@@ -207,7 +210,8 @@ export default function LoginRoute() {
             ) : (
               <>
                 <Text style={styles.modalSubtitle}>
-                  Enter your authorization token and choose a strong new password (min. 8 characters):
+                  Enter your authorization token and choose a strong new password (min. 8
+                  characters):
                 </Text>
 
                 <Text style={styles.inputLabel}>Reset Token</Text>
@@ -231,10 +235,7 @@ export default function LoginRoute() {
                 />
 
                 <View style={styles.modalActionRow}>
-                  <Pressable
-                    style={styles.cancelBtn}
-                    onPress={() => setResetStep(1)}
-                  >
+                  <Pressable style={styles.cancelBtn} onPress={() => setResetStep(1)}>
                     <Text style={styles.cancelBtnText}>Back</Text>
                   </Pressable>
 

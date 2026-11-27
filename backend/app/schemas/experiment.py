@@ -179,6 +179,9 @@ class ExperimentTemplate(BaseModel):
     target_metric: str
     desired_direction: str
     duration_days: int
+    difficulty: str = "Moderate"
+    estimated_time_commitment: str = "15 min / day"
+    what_it_tracks: str = ""
     intervention_rule: str
     hypothesis: str
     scientific_rationale: str

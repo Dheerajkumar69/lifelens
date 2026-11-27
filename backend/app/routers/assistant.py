@@ -107,22 +107,40 @@ async def chat_stream_endpoint(
         )
 
     async def event_generator():
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def handle_tool_start(tool_name: str, _args: dict):
+            await queue.put(("tool", {"tool": tool_name, "status": "running"}))
+
+        async def run_agent():
+            try:
+                res = await assistant_service.process_user_message(
+                    db=db,
+                    user_id=user_id,
+                    message=cleaned_msg,
+                    session_id=session_id,
+                    on_tool_start=handle_tool_start,
+                )
+                await queue.put(("result", res))
+            except Exception as exc:
+                await queue.put(("error", exc))
+
+        task = asyncio.create_task(run_agent())
         try:
-            # Yield initial connect event
+            # Yield initial connect & analyzing status event immediately
             yield f"event: start\ndata: {json.dumps({'status': 'processing'})}\n\n"
+            yield f"event: status\ndata: {json.dumps({'status': 'analyzing', 'message': 'Analyzing your data…'})}\n\n"
 
-            # Execute assistant process
-            result = await assistant_service.process_user_message(
-                db=db,
-                user_id=user_id,
-                message=cleaned_msg,
-                session_id=session_id,
-            )
-
-            # Emit tool calls if any
-            for tool_call in result.get("tool_calls", []):
-                yield f"event: tool\ndata: {json.dumps({'tool': tool_call.get('tool')})}\n\n"
-                await asyncio.sleep(0.02)
+            result = None
+            while True:
+                kind, payload = await queue.get()
+                if kind == "tool":
+                    yield f"event: tool\ndata: {json.dumps(payload)}\n\n"
+                elif kind == "error":
+                    raise payload
+                elif kind == "result":
+                    result = payload
+                    break
 
             # Stream content in natural token chunks while preserving exact newlines & formatting
             content_str = result.get("content", "")
@@ -145,6 +163,9 @@ async def chat_stream_endpoint(
             yield f"event: done\ndata: {json.dumps({'id': str(result['id']), 'session_id': str(result['session_id'])})}\n\n"
         except Exception as e:
             yield f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n"
+        finally:
+            if not task.done():
+                task.cancel()
 
     return StreamingResponse(
         event_generator(),

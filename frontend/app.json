@@ -8,6 +8,7 @@
     "scheme": "lifelens",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "ai.lifelens.app",
       "supportsTablet": true,
       "infoPlist": {
         "NSHealthShareUsageDescription": "LifeLens syncs your sleep duration, resting heart rate, and step count to identify behavioral correlations.",
@@ -60,6 +61,15 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/692739d0-4df3-424d-8dcf-b450bfccebc7"
     },
     "extra": {
       "router": {},

@@ -33,21 +33,24 @@ const DEFAULT_STARTER_PROMPTS: StarterPrompt[] = [
   {
     id: 'p-sleep',
     label: 'Why am I tired today?',
-    prompt: 'Why am I tired today? Can you analyze my recent sleep duration, bedtime variance, and late-night screen time?',
+    prompt:
+      'Why am I tired today? Can you analyze my recent sleep duration, bedtime variance, and late-night screen time?',
     category: 'Sleep',
     icon: 'moon-outline',
   },
   {
     id: 'p-money',
     label: 'Where did my money go?',
-    prompt: 'Where did most of my money go this month? Show me my discretionary vs non-discretionary spending.',
+    prompt:
+      'Where did most of my money go this month? Show me my discretionary vs non-discretionary spending.',
     category: 'Finance',
     icon: 'wallet-outline',
   },
   {
     id: 'p-exp',
     label: 'How is my experiment going?',
-    prompt: 'How is my active behavioral experiment doing? What is my current adherence rate and interim delta?',
+    prompt:
+      'How is my active behavioral experiment doing? What is my current adherence rate and interim delta?',
     category: 'Experiments',
     icon: 'flask-outline',
   },
@@ -60,6 +63,23 @@ const DEFAULT_STARTER_PROMPTS: StarterPrompt[] = [
   },
 ];
 
+const TOOL_STATUS_LABELS: Record<string, string> = {
+  get_sleep_analysis: '🔍 Reading sleep data…',
+  get_spending_breakdown: '💳 Analyzing spending data…',
+  get_productivity_patterns: '⚡ Checking focus & deep work…',
+  get_active_experiments: '🧪 Reviewing active experiments…',
+  get_anomalies_and_clusters: '📊 Scanning behavioral patterns…',
+  get_life_score_overview: '✨ Calculating LifeScore overview…',
+};
+
+export function formatToolStatusLabel(toolName: string): string {
+  if (TOOL_STATUS_LABELS[toolName]) {
+    return TOOL_STATUS_LABELS[toolName];
+  }
+  const readable = toolName.replace(/^get_/, '').replace(/_/g, ' ');
+  return `🔍 Reading ${readable}…`;
+}
+
 export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
   const insets = useSafeAreaInsets();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -69,6 +89,13 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [starterPrompts, setStarterPrompts] = useState<StarterPrompt[]>(DEFAULT_STARTER_PROMPTS);
   const [isLoading, setIsLoading] = useState(false);
+  const [streamStatusText, setStreamStatusText] = useState<string>('Analyzing your data…');
+  const [activeToolLabels, setActiveToolLabels] = useState<string[]>([]);
+  const [failedPromptInfo, setFailedPromptInfo] = useState<{
+    messageId: string;
+    prompt: string;
+    reason: string;
+  } | null>(null);
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
   const [showVoiceModeModal, setShowVoiceModeModal] = useState(false);
   const flatListRef = useRef<FlatList>(null);
@@ -153,6 +180,10 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
     const text = (textToSend || inputText).trim();
     if (!text || isLoading) return;
 
+    setFailedPromptInfo(null);
+    setStreamStatusText('Analyzing your data…');
+    setActiveToolLabels([]);
+
     // Optimistically add user message
     const tempUserMsg: ChatMessage = {
       id: `temp-${Date.now()}`,
@@ -177,11 +208,14 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
     };
     setMessages((prev) => [...prev, initialAssistantMsg]);
 
+    let receivedAnyToken = false;
+
     try {
       await assistantApi.streamMessage(
         text,
         currentSessionId,
         (token) => {
+          receivedAnyToken = true;
           setMessages((prev) =>
             prev.map((msg) =>
               msg.id === assistantMsgId ? { ...msg, content: msg.content + token } : msg
@@ -192,9 +226,7 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
         (card) => {
           setMessages((prev) =>
             prev.map((msg) =>
-              msg.id === assistantMsgId
-                ? { ...msg, cards: [...(msg.cards || []), card] }
-                : msg
+              msg.id === assistantMsgId ? { ...msg, cards: [...(msg.cards || []), card] } : msg
             )
           );
         },
@@ -202,38 +234,78 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
           if (info.session_id) {
             setCurrentSessionId(info.session_id);
           }
+        },
+        {
+          onStatus: (st) => {
+            if (st.message) {
+              setStreamStatusText(st.message);
+            }
+          },
+          onTool: (toolEvt) => {
+            const label = formatToolStatusLabel(toolEvt.tool);
+            setActiveToolLabels((prev) => (prev.includes(label) ? prev : [...prev, label]));
+          },
         }
       );
       // Refresh sessions in background
-      assistantApi.listSessions(1, 10).then(setSessions).catch(() => {});
-    } catch {
-      // Fallback to standard non-streaming POST if SSE stream fails or is unsupported
-      try {
-        const response = await assistantApi.sendMessage(text, currentSessionId);
-        if (response.session_id) {
-          setCurrentSessionId(response.session_id);
+      assistantApi
+        .listSessions(1, 10)
+        .then(setSessions)
+        .catch(() => {});
+    } catch (streamErr) {
+      // If stream dropped mid-response or failed, try non-streaming fallback only if no tokens were received
+      if (!receivedAnyToken) {
+        try {
+          const response = await assistantApi.sendMessage(text, currentSessionId);
+          if (response.session_id) {
+            setCurrentSessionId(response.session_id);
+          }
+          setMessages((prev) => prev.map((msg) => (msg.id === assistantMsgId ? response : msg)));
+          assistantApi
+            .listSessions(1, 10)
+            .then(setSessions)
+            .catch(() => {});
+          return;
+        } catch {
+          // Both SSE and fallback failed — surface retry banner below
         }
-        setMessages((prev) =>
-          prev.map((msg) => (msg.id === assistantMsgId ? response : msg))
-        );
-        assistantApi.listSessions(1, 10).then(setSessions).catch(() => {});
-      } catch {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantMsgId
-              ? {
-                  ...msg,
-                  content:
-                    "I couldn't reach LifeLens AI, so no analysis was generated. Check your connection and try again.",
-                }
-              : msg
-          )
-        );
       }
+
+      const reason =
+        streamErr instanceof Error && streamErr.message
+          ? streamErr.message
+          : 'Connection dropped while streaming response.';
+
+      setFailedPromptInfo({
+        messageId: assistantMsgId,
+        prompt: text,
+        reason,
+      });
+
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === assistantMsgId && !msg.content
+            ? {
+                ...msg,
+                content:
+                  'Connection interrupted before the analysis could finish. Tap Retry below to try again.',
+              }
+            : msg
+        )
+      );
     } finally {
       setIsLoading(false);
+      setActiveToolLabels([]);
       setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
     }
+  };
+
+  const handleRetryFailed = () => {
+    if (!failedPromptInfo || isLoading) return;
+    const { messageId, prompt } = failedPromptInfo;
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    setFailedPromptInfo(null);
+    handleSendMessage(prompt);
   };
 
   return (
@@ -341,10 +413,7 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
               />
 
               {sessions.length > 0 ? (
-                <TouchableOpacity
-                  style={styles.clearHistoryBtn}
-                  onPress={handleClearAllHistory}
-                >
+                <TouchableOpacity style={styles.clearHistoryBtn} onPress={handleClearAllHistory}>
                   <Ionicons name="trash-outline" size={14} color={colors.red} />
                   <Text style={styles.clearHistoryText}>Clear Chat History</Text>
                 </TouchableOpacity>
@@ -376,7 +445,8 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
                 </View>
                 <Text style={styles.emptyTitle}>LifeLens Companion</Text>
                 <Text style={styles.emptySubtitle}>
-                  Ask me anything about your sleep, spending, focus patterns, or behavioral experiments.
+                  Ask me anything about your sleep, spending, focus patterns, or behavioral
+                  experiments.
                 </Text>
 
                 {/* Starter Prompts */}
@@ -388,7 +458,11 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
                       style={styles.starterPromptPill}
                       onPress={() => handleSendMessage(sp.prompt)}
                     >
-                      <Ionicons name={sp.icon as React.ComponentProps<typeof Ionicons>['name']} size={15} color="#66300C" />
+                      <Ionicons
+                        name={sp.icon as React.ComponentProps<typeof Ionicons>['name']}
+                        size={15}
+                        color="#66300C"
+                      />
                       <Text style={styles.starterPromptText}>{sp.label}</Text>
                     </TouchableOpacity>
                   ))}
@@ -397,11 +471,43 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
             }
           />
 
-          {/* Thinking / Typing Indicator */}
+          {/* Thinking / Tool Execution Indicator */}
           {isLoading ? (
             <View style={styles.typingIndicator}>
-              <ActivityIndicator size="small" color="#66300C" />
-              <Text style={styles.typingText}>LifeLens AI is analyzing your telemetry...</Text>
+              <View style={styles.typingHeaderRow}>
+                <ActivityIndicator size="small" color="#66300C" />
+                <Text style={styles.typingText}>{streamStatusText}</Text>
+              </View>
+              {activeToolLabels.length > 0 ? (
+                <View style={styles.toolProgressList}>
+                  {activeToolLabels.map((label) => (
+                    <View key={label} style={styles.toolProgressPill}>
+                      <Text style={styles.toolProgressText}>{label}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* SSE Connection Dropped / Error Retry Banner */}
+          {failedPromptInfo && !isLoading ? (
+            <View style={styles.retryBanner}>
+              <View style={styles.retryBannerTextWrap}>
+                <Ionicons name="cloud-offline-outline" size={16} color={colors.red} />
+                <Text style={styles.retryBannerText} numberOfLines={2}>
+                  Stream interrupted. Tap Retry to re-run your question.
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.retryBtn}
+                onPress={handleRetryFailed}
+                accessibilityRole="button"
+                accessibilityLabel="Retry last message"
+              >
+                <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                <Text style={styles.retryBtnText}>Retry</Text>
+              </TouchableOpacity>
             </View>
           ) : null}
 
@@ -426,10 +532,7 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
               editable={!isLoading}
             />
             <TouchableOpacity
-              style={[
-                styles.sendBtn,
-                (!inputText.trim() || isLoading) && styles.sendBtnDisabled,
-              ]}
+              style={[styles.sendBtn, (!inputText.trim() || isLoading) && styles.sendBtnDisabled]}
               onPress={() => handleSendMessage()}
               disabled={!inputText.trim() || isLoading}
             >
@@ -594,12 +697,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   typingIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
     backgroundColor: colors.surface,
-    gap: spacing.xs,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
@@ -754,5 +856,69 @@ const styles = StyleSheet.create({
     color: colors.error,
     fontSize: 11,
     fontWeight: '600',
+  },
+  typingHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  toolProgressList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  toolProgressPill: {
+    backgroundColor: '#FFF1E8',
+    borderWidth: 1,
+    borderColor: '#F8D2BD',
+    borderRadius: radius.full,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  toolProgressText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#66300C',
+  },
+  retryBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: '#FFF5F5',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: radius.lg,
+  },
+  retryBannerTextWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flex: 1,
+  },
+  retryBannerText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.red,
+    flex: 1,
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.darkButton,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+  },
+  retryBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

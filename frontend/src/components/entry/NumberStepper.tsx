@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, Pressable, TextInput, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { colors } from '@/src/theme/colors';
@@ -16,6 +16,8 @@ interface NumberStepperProps {
   isCurrency?: boolean;
   onChange: (val: number) => void;
   helperText?: string;
+  error?: string;
+  allowDirectInput?: boolean;
 }
 
 export function NumberStepper({
@@ -28,15 +30,50 @@ export function NumberStepper({
   isCurrency = false,
   onChange,
   helperText,
+  error,
+  allowDirectInput = true,
 }: NumberStepperProps) {
+  const [editing, setEditing] = useState(false);
+  const [draftText, setDraftText] = useState(String(value));
+
+  useEffect(() => {
+    if (!editing) {
+      setDraftText(String(value));
+    }
+  }, [value, editing]);
+
   const handleDecrement = () => {
-    const next = Math.max(min, Math.round((value - step) * 100) / 100);
+    const base = Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
+    const next = Math.max(min, Math.round((base - step) * 100) / 100);
     onChange(next);
   };
 
   const handleIncrement = () => {
-    const next = Math.min(max, Math.round((value + step) * 100) / 100);
+    const base = Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
+    const next = Math.min(max, Math.round((base + step) * 100) / 100);
     onChange(next);
+  };
+
+  const handleTextChange = (text: string) => {
+    setDraftText(text);
+    const cleaned = text.trim();
+    if (cleaned === '' || cleaned === '-' || cleaned === '.') {
+      return;
+    }
+    const parsed = Number(cleaned);
+    if (!Number.isNaN(parsed)) {
+      onChange(step < 1 || isCurrency ? Math.round(parsed * 100) / 100 : Math.round(parsed));
+    }
+  };
+
+  const handleBlur = () => {
+    setEditing(false);
+    const parsed = Number(draftText.trim());
+    if (draftText.trim() === '' || Number.isNaN(parsed)) {
+      setDraftText(String(value));
+    } else {
+      setDraftText(String(step < 1 || isCurrency ? Math.round(parsed * 100) / 100 : Math.round(parsed)));
+    }
   };
 
   const formatDisplay = (val: number) => {
@@ -56,7 +93,7 @@ export function NumberStepper({
         {helperText ? <Text style={styles.helperText}>{helperText}</Text> : null}
       </View>
 
-      <View style={styles.controlRow}>
+      <View style={[styles.controlRow, error ? styles.controlRowError : null]}>
         <Pressable
           onPress={handleDecrement}
           disabled={value <= min}
@@ -75,9 +112,42 @@ export function NumberStepper({
           />
         </Pressable>
 
-        <View style={styles.valueDisplay}>
-          <Text style={styles.valueText}>{formatDisplay(value)}</Text>
-        </View>
+        {allowDirectInput ? (
+          <View style={styles.valueInputWrap}>
+            {editing ? (
+              <TextInput
+                style={styles.valueInput}
+                value={draftText}
+                onChangeText={handleTextChange}
+                onBlur={handleBlur}
+                keyboardType="decimal-pad"
+                autoFocus
+                selectTextOnFocus
+                accessibilityLabel={`${label} value`}
+              />
+            ) : (
+              <Pressable
+                style={styles.valueDisplay}
+                onPress={() => {
+                  setDraftText(String(value));
+                  setEditing(true);
+                }}
+                accessibilityLabel={`Edit ${label} value, currently ${formatDisplay(value)}`}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.valueText, error ? styles.valueTextError : null]}>
+                  {formatDisplay(value)}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        ) : (
+          <View style={styles.valueDisplay}>
+            <Text style={[styles.valueText, error ? styles.valueTextError : null]}>
+              {formatDisplay(value)}
+            </Text>
+          </View>
+        )}
 
         <Pressable
           onPress={handleIncrement}
@@ -97,6 +167,7 @@ export function NumberStepper({
           />
         </Pressable>
       </View>
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </View>
   );
 }
@@ -129,6 +200,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: 3,
   },
+  controlRowError: {
+    borderColor: colors.red,
+    backgroundColor: '#FFF5F5',
+  },
   stepButton: {
     width: 38,
     height: 38,
@@ -149,15 +224,40 @@ const styles = StyleSheet.create({
   buttonDisabled: {
     opacity: 0.35,
   },
+  valueInputWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   valueDisplay: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    width: '100%',
+    paddingVertical: 6,
+  },
+  valueInput: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.primaryText,
+    textAlign: 'center',
+    width: '80%',
+    paddingVertical: 4,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
   },
   valueText: {
     fontSize: 16,
     fontWeight: '800',
     color: colors.primaryText,
   },
+  valueTextError: {
+    color: colors.red,
+  },
+  errorText: {
+    marginTop: 4,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.red,
+    paddingHorizontal: 4,
+  },
 });
-

@@ -17,19 +17,19 @@ import { telemetryApi, entriesApi } from '@/src/services/api';
 import type { SleepIntervalCreate, SleepSummaryResponse } from '@/src/types/api.types';
 
 export interface SleepSessionInput {
-  date: string;               // YYYY-MM-DD
-  bedtime: string;            // "HH:MM" e.g. "23:15"
-  wakeTime: string;           // "HH:MM" e.g. "07:15"
-  sleepQuality: number;       // 1 - 5
-  restingHeartRate?: number;  // 35 - 150 bpm
-  inBedLeadMinutes?: number;  // Minutes in bed before falling asleep (default 15)
+  date: string; // YYYY-MM-DD
+  bedtime: string; // "HH:MM" e.g. "23:15"
+  wakeTime: string; // "HH:MM" e.g. "07:15"
+  sleepQuality: number; // 1 - 5
+  restingHeartRate?: number; // 35 - 150 bpm
+  inBedLeadMinutes?: number; // Minutes in bed before falling asleep (default 15)
   customIntervals?: SleepIntervalCreate[];
 }
 
 export interface CircadianMetrics {
-  driftMinutes: number;       // Variance from reference bedtime (e.g. +30 = 30m phase delay)
+  driftMinutes: number; // Variance from reference bedtime (e.g. +30 = 30m phase delay)
   phaseShift: 'advance' | 'delay' | 'aligned';
-  midpointTime: string;       // "HH:MM"
+  midpointTime: string; // "HH:MM"
   midpointMinutesFromMidnight: number;
   socialJetlagMinutes?: number;
 }
@@ -174,7 +174,10 @@ export function synthesizeUltradianSleepStages(
     // Deep is higher in first half (e.g. 25-30m), lower later (0-10m)
     const deepMins = Math.min(cycleMins, Math.round(cycleMins * (isFirstHalf ? 0.32 : 0.08)));
     // REM is lower in first half (10-15m), higher later (25-35m)
-    const remMins = Math.min(cycleMins - deepMins, Math.round(cycleMins * (isFirstHalf ? 0.12 : 0.35)));
+    const remMins = Math.min(
+      cycleMins - deepMins,
+      Math.round(cycleMins * (isFirstHalf ? 0.12 : 0.35))
+    );
     // Awake micro-arousal between cycles, bounded by what is left
     const awakeMins = c < cycleCount - 1 ? Math.min(3, cycleMins - deepMins - remMins) : 0;
     // Core/Light gets the remainder so each cycle sums exactly to cycleMins
@@ -234,14 +237,15 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
 
   const circadian = calculateCircadianDrift(input.bedtime, input.wakeTime);
 
-  const intervals = input.customIntervals && input.customIntervals.length > 0
-    ? input.customIntervals
-    : synthesizeUltradianSleepStages(
-        input.date,
-        input.bedtime,
-        input.wakeTime,
-        input.inBedLeadMinutes ?? 15
-      );
+  const intervals =
+    input.customIntervals && input.customIntervals.length > 0
+      ? input.customIntervals
+      : synthesizeUltradianSleepStages(
+          input.date,
+          input.bedtime,
+          input.wakeTime,
+          input.inBedLeadMinutes ?? 15
+        );
 
   // Backend counts only asleep stages; match it so the entry and summary agree.
   const asleepMins = intervals

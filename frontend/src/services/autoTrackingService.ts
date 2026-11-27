@@ -32,10 +32,7 @@ export interface AutoTrackingStatus {
 }
 
 interface AppStateModule {
-  addEventListener: (
-    type: 'change',
-    handler: (state: string) => void
-  ) => { remove: () => void };
+  addEventListener: (type: 'change', handler: (state: string) => void) => { remove: () => void };
 }
 
 function getAppStateModule(): AppStateModule | null {

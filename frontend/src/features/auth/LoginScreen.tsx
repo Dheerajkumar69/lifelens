@@ -1,12 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,11 +17,7 @@ type LoginScreenProps = {
   onForgotPassword?: (email?: string) => void;
 };
 
-export function LoginScreen({
-  onLogin,
-  onRegister,
-  onForgotPassword,
-}: LoginScreenProps) {
+export function LoginScreen({ onLogin, onRegister, onForgotPassword }: LoginScreenProps) {
   const insets = useSafeAreaInsets();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -83,7 +72,6 @@ export function LoginScreen({
   return (
     <Screen keyboardAvoid scroll={true} style={{ backgroundColor: colors.background }}>
       <View style={[styles.container, { paddingTop: Math.max(insets.top, spacing.xl) }]}>
-        
         {/* Branding (Top Section) */}
         <Animated.View
           style={[
@@ -119,13 +107,15 @@ export function LoginScreen({
               opacity: cardFadeAnim,
               transform: [{ translateY: cardSlideAnim }],
               paddingBottom: Math.max(insets.bottom, spacing.xxl) + spacing.lg,
-            }
+            },
           ]}
         >
           {/* Welcome Header */}
           <View style={styles.welcomeSection}>
             <Text style={styles.welcomeTitle}>Welcome Back</Text>
-            <Text style={styles.welcomeSubtitle}>Sign in to access your daily telemetry and insights</Text>
+            <Text style={styles.welcomeSubtitle}>
+              Sign in to access your daily telemetry and insights
+            </Text>
           </View>
 
           {/* Email Input */}
@@ -221,7 +211,6 @@ export function LoginScreen({
             </Pressable>
           </View>
         </Animated.View>
-
       </View>
     </Screen>
   );

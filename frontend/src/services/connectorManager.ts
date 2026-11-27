@@ -13,13 +13,10 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type {
-  DataConnector,
-  DataConnectorType,
-  SyncResultResponse,
-} from '@/src/types/api.types';
+import type { DataConnector, DataConnectorType, SyncResultResponse } from '@/src/types/api.types';
 import { ingestionApi } from '@/src/services/api';
 import { syncHealthMetrics } from '@/src/services/healthSyncService';
+import { getPlatformOS } from '@/src/utils/platform';
 import { syncDeviceUsage } from '@/src/services/deviceUsageService';
 import { parseSmsBatch } from '@/src/services/smsParserService';
 
@@ -89,9 +86,14 @@ export async function syncAllConnectors(forceSimulation = false): Promise<SyncAl
   let totalIngested = 0;
   let totalDeduplicated = 0;
 
-  // 1. Health Sync (Apple Health / Health Connect)
+  // 1. Health Sync (Apple Health on iOS / Health Connect on Android)
+  const os = getPlatformOS();
   const healthEnabled =
-    enabledMap.get('APPLE_HEALTH') ?? enabledMap.get('GOOGLE_HEALTH_CONNECT') ?? true;
+    os === 'android'
+      ? (enabledMap.get('GOOGLE_HEALTH_CONNECT') ?? true)
+      : os === 'ios'
+        ? (enabledMap.get('APPLE_HEALTH') ?? true)
+        : (enabledMap.get('GOOGLE_HEALTH_CONNECT') ?? enabledMap.get('APPLE_HEALTH') ?? true);
   if (healthEnabled) {
     try {
       const res = await syncHealthMetrics(undefined, forceSimulation);

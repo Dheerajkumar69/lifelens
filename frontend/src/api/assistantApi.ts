@@ -2,7 +2,13 @@
  * LifeLens Conversational Assistant & Voice API Module
  */
 
-import { apiGet, apiPost, apiDelete, apiUpload, fetchWithTimeout, getBaseUrl, getAccessToken } from './client';
+import {
+  apiGet,
+  apiPost,
+  apiDelete,
+  apiUpload,
+  fetchWithAuthRetry,
+} from './client';
 import type {
   ChatMessage,
   ChatCardPayload,
@@ -15,10 +21,7 @@ import type {
   VoiceChatResponse,
 } from '@/src/types/api.types';
 
-export type AudioFileInput =
-  | Blob
-  | File
-  | { uri: string; name: string; type: string };
+export type AudioFileInput = Blob | File | { uri: string; name: string; type: string };
 
 export const voiceApi = {
   transcribe: async (audioFile: AudioFileInput): Promise<VoiceTranscribeResponse> => {
@@ -47,10 +50,7 @@ export const voiceApi = {
 };
 
 export const assistantApi = {
-  sendMessage: async (
-    message: string,
-    sessionId?: string | null
-  ): Promise<ChatMessage> => {
+  sendMessage: async (message: string, sessionId?: string | null): Promise<ChatMessage> => {
     return apiPost('/api/assistant/chat', {
       message,
       session_id: sessionId ?? null,
@@ -62,25 +62,70 @@ export const assistantApi = {
     sessionId: string | null,
     onToken: (token: string) => void,
     onCard?: (card: ChatCardPayload) => void,
-    onDone?: (info: { session_id?: string; message_id?: string; suggested_actions?: string[] }) => void
+    onDone?: (info: {
+      id?: string;
+      session_id?: string;
+      message_id?: string;
+      suggested_actions?: string[];
+    }) => void,
+    callbacks?: {
+      onStatus?: (status: { status: string; message?: string }) => void;
+      onTool?: (tool: { tool: string; status?: string }) => void;
+    }
   ): Promise<void> => {
-    const token = await getAccessToken();
     const query = new URLSearchParams();
     query.set('message', message);
     if (sessionId) query.set('session_id', sessionId);
 
-    const url = `${getBaseUrl()}/api/assistant/chat/stream?${query.toString()}`;
-    const headers: Record<string, string> = {
-      Accept: 'text/event-stream',
-    };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-
-    const response = await fetchWithTimeout(url, { headers }, 30000);
+    const path = `/api/assistant/chat/stream?${query.toString()}`;
+    const response = await fetchWithAuthRetry(
+      path,
+      (headers) => ({ headers }),
+      {
+        extraHeaders: { Accept: 'text/event-stream' },
+        omitContentType: true,
+        timeoutMs: 30000,
+      }
+    );
     if (!response.ok) {
       throw new Error(`Streaming failed (${response.status})`);
     }
+
+    let receivedDone = false;
+    let streamError: string | null = null;
+
+    const processLine = (
+      line: string,
+      state: { currentEvent: string }
+    ) => {
+      if (line.startsWith('event: ')) {
+        state.currentEvent = line.replace('event: ', '').trim();
+      } else if (line.startsWith('data: ')) {
+        const dataStr = line.replace('data: ', '').trim();
+        try {
+          const data = JSON.parse(dataStr);
+          if (state.currentEvent === 'status' && callbacks?.onStatus) {
+            callbacks.onStatus(data);
+          } else if (state.currentEvent === 'tool' && data.tool && callbacks?.onTool) {
+            callbacks.onTool(data);
+          } else if (state.currentEvent === 'token' && data.token) {
+            onToken(data.token);
+          } else if (state.currentEvent === 'card' && onCard) {
+            const cardPayload = data.card ?? (data.card_type ? data : null);
+            if (cardPayload) onCard(cardPayload);
+          } else if (state.currentEvent === 'done') {
+            receivedDone = true;
+            if (onDone) onDone(data);
+          } else if (state.currentEvent === 'error') {
+            streamError = data.error || 'Stream error';
+          }
+        } catch {
+          // Ignore non-json lines
+        }
+      }
+    };
+
+    const parseState = { currentEvent: '' };
 
     if (response.body && typeof response.body.getReader === 'function') {
       const reader = response.body.getReader();
@@ -94,50 +139,26 @@ export const assistantApi = {
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 
-        let currentEvent = '';
         for (const line of lines) {
-          if (line.startsWith('event: ')) {
-            currentEvent = line.replace('event: ', '').trim();
-          } else if (line.startsWith('data: ')) {
-            const dataStr = line.replace('data: ', '').trim();
-            try {
-              const data = JSON.parse(dataStr);
-              if (currentEvent === 'token' && data.token) {
-                onToken(data.token);
-              } else if (currentEvent === 'card' && data.card && onCard) {
-                onCard(data.card);
-              } else if (currentEvent === 'done' && onDone) {
-                onDone(data);
-              }
-            } catch {
-              // Ignore non-json lines
-            }
-          }
+          processLine(line, parseState);
         }
+      }
+      if (buffer.trim()) {
+        processLine(buffer, parseState);
       }
     } else {
       const fullText = await response.text();
       const lines = fullText.split('\n');
-      let currentEvent = '';
       for (const line of lines) {
-        if (line.startsWith('event: ')) {
-          currentEvent = line.replace('event: ', '').trim();
-        } else if (line.startsWith('data: ')) {
-          const dataStr = line.replace('data: ', '').trim();
-          try {
-            const data = JSON.parse(dataStr);
-            if (currentEvent === 'token' && data.token) {
-              onToken(data.token);
-            } else if (currentEvent === 'card' && data.card && onCard) {
-              onCard(data.card);
-            } else if (currentEvent === 'done' && onDone) {
-              onDone(data);
-            }
-          } catch {
-            // Ignore non-json
-          }
-        }
+        processLine(line, parseState);
       }
+    }
+
+    if (streamError) {
+      throw new Error(streamError);
+    }
+    if (!receivedDone) {
+      throw new Error('SSE connection dropped before completion.');
     }
   },
 

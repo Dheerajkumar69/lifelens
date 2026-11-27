@@ -48,6 +48,7 @@ class TransactionSummaryResponse(BaseModel):
     daily_burn_rate: float = 0.0
     projected_eom_spend: float = 0.0
     monthly_budget: float = 35000.0
+    currency: str = "INR"
     budget_remaining: float = 0.0
     budget_run_rate_status: str = "ON_TRACK"
 

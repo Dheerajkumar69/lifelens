@@ -5,11 +5,42 @@ on:
     branches:
       - master
       - main
+    tags:
+      - 'v*'
   pull_request:
     branches:
       - master
       - main
   workflow_dispatch:
+    inputs:
+      eas_profile:
+        description: 'EAS build profile'
+        required: true
+        default: 'preview'
+        type: choice
+        options:
+          - development
+          - preview
+          - production
+      eas_platform:
+        description: 'Target mobile platform'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - android
+          - ios
+      submit_to_store:
+        description: 'Submit production build to stores after build succeeds'
+        required: false
+        default: false
+        type: boolean
+      publish_ota_update:
+        description: 'Publish OTA update via eas update instead of native build'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -131,3 +162,139 @@ jobs:
           name: lifelens-web-build
           path: frontend/dist
           retention-days: 14
+
+  eas-build:
+    name: EAS Native Build
+    needs: [backend-ci, frontend-ci]
+    if: >-
+      github.event_name != 'pull_request' &&
+      !inputs.publish_ota_update &&
+      (startsWith(github.ref, 'refs/tags/v') ||
+       github.event_name == 'workflow_dispatch' ||
+       vars.EAS_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify EXPO_TOKEN secret is configured
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is not set. Add EXPO_TOKEN in GitHub Repository Secrets to run EAS builds."
+            exit 1
+          fi
+
+      - name: Setup Expo and EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run EAS Build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          PROFILE="${{ inputs.eas_profile || (startsWith(github.ref, 'refs/tags/v') && 'production' || 'preview') }}"
+          PLATFORM="${{ inputs.eas_platform || 'all' }}"
+          if [ "${{ inputs.submit_to_store }}" = "true" ] || [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            eas build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --wait
+          else
+            eas build --platform "$PLATFORM" --profile "$PROFILE" --non-interactive --no-wait
+          fi
+
+  eas-submit:
+    name: EAS Store Submit
+    needs: [eas-build]
+    if: >-
+      github.event_name != 'pull_request' &&
+      (startsWith(github.ref, 'refs/tags/v') ||
+       (github.event_name == 'workflow_dispatch' && inputs.submit_to_store && inputs.eas_profile == 'production'))
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Expo and EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Submit latest production build to stores
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          PLATFORM="${{ inputs.eas_platform || 'all' }}"
+          eas submit --platform "$PLATFORM" --profile production --latest --non-interactive
+
+  eas-update:
+    name: EAS OTA Update
+    needs: [backend-ci, frontend-ci]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_ota_update
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify EXPO_TOKEN secret is configured
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN secret is not set. Add EXPO_TOKEN in GitHub Repository Secrets to publish OTA updates."
+            exit 1
+          fi
+
+      - name: Setup Expo and EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Publish OTA Update
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          CHANNEL="${{ inputs.eas_profile || 'preview' }}"
+          eas update --channel "$CHANNEL" --message "${{ github.event.head_commit.message || 'CI OTA update' }}" --non-interactive

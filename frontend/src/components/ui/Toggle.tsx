@@ -32,25 +32,25 @@ export function Toggle({
     switch (variant) {
       case 'dark':
         return {
-          trackTrue: colors.darkButton,       // #66300C Signature warm dark button
-          trackFalse: '#E2DBD5',              // Soft warm muted gray
-          thumbTrue: colors.white,            // #FFFFFF Crisp white
-          thumbFalse: colors.white,           // #FFFFFF Crisp white
+          trackTrue: colors.darkButton, // #66300C Signature warm dark button
+          trackFalse: '#E2DBD5', // Soft warm muted gray
+          thumbTrue: colors.white, // #FFFFFF Crisp white
+          thumbFalse: colors.white, // #FFFFFF Crisp white
         };
       case 'soft':
         return {
-          trackTrue: colors.softPeach,        // #FFEDE1 Inset warm peach
-          trackFalse: colors.border,          // #EEE8E5 Subtle off-white card border
-          thumbTrue: colors.darkButton,       // #66300C Signature warm dark button
-          thumbFalse: colors.textMuted,       // #AAA4A1 Soft muted gray
+          trackTrue: colors.softPeach, // #FFEDE1 Inset warm peach
+          trackFalse: colors.border, // #EEE8E5 Subtle off-white card border
+          thumbTrue: colors.darkButton, // #66300C Signature warm dark button
+          thumbFalse: colors.textMuted, // #AAA4A1 Soft muted gray
         };
       case 'peach':
       default:
         return {
-          trackTrue: colors.primary,          // #FFB98E Warm peach primary accent
-          trackFalse: '#E2DBD5',              // Soft warm muted gray
-          thumbTrue: colors.white,            // #FFFFFF Crisp white
-          thumbFalse: colors.white,           // #FFFFFF Crisp white
+          trackTrue: colors.primary, // #FFB98E Warm peach primary accent
+          trackFalse: '#E2DBD5', // Soft warm muted gray
+          thumbTrue: colors.white, // #FFFFFF Crisp white
+          thumbFalse: colors.white, // #FFFFFF Crisp white
         };
     }
   }, [variant]);

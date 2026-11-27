@@ -42,9 +42,7 @@ function formatDate(dateStr: string): { formattedDate: string; dayOfWeek: string
 
       const today = new Date();
       const isToday =
-        today.getFullYear() === year &&
-        today.getMonth() === month &&
-        today.getDate() === day;
+        today.getFullYear() === year && today.getMonth() === month && today.getDate() === day;
 
       const yesterday = new Date();
       yesterday.setDate(yesterday.getDate() - 1);
@@ -147,26 +145,22 @@ export default function HistoryScreen() {
   };
 
   const handleDelete = (entryDate: string) => {
-    Alert.alert(
-      'Delete Entry',
-      `Permanently delete daily entry for ${entryDate}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await entriesApi.delete(entryDate);
-              fetchEntries();
-            } catch (err: unknown) {
-              const msg = err instanceof Error ? err.message : 'Could not delete entry.';
-              Alert.alert('Delete failed', msg);
-            }
-          },
+    Alert.alert('Delete Entry', `Permanently delete daily entry for ${entryDate}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await entriesApi.delete(entryDate);
+            fetchEntries();
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : 'Could not delete entry.';
+            Alert.alert('Delete failed', msg);
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   // Filtered entries
@@ -236,7 +230,9 @@ export default function HistoryScreen() {
           <View style={styles.headerTop}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
               <Pressable
-                onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/home'))}
+                onPress={() =>
+                  router.canGoBack() ? router.back() : router.replace('/(tabs)/home')
+                }
                 accessibilityRole="button"
                 accessibilityLabel="Back to Home"
                 hitSlop={8}
@@ -268,12 +264,7 @@ export default function HistoryScreen() {
                 accessibilityLabel={`Filter history by ${r}`}
                 accessibilityState={{ selected: timeRange === r }}
               >
-                <Text
-                  style={[
-                    styles.rangePillText,
-                    timeRange === r && styles.rangePillTextActive,
-                  ]}
-                >
+                <Text style={[styles.rangePillText, timeRange === r && styles.rangePillTextActive]}>
                   {r}
                 </Text>
               </Pressable>
@@ -302,20 +293,12 @@ export default function HistoryScreen() {
               <Pressable
                 key={sf}
                 onPress={() => setScoreFilter(sf)}
-                style={[
-                  styles.filterPill,
-                  scoreFilter === sf && styles.filterPillActive,
-                ]}
+                style={[styles.filterPill, scoreFilter === sf && styles.filterPillActive]}
                 accessibilityRole="button"
                 accessibilityLabel={`Filter by ${sf}`}
                 accessibilityState={{ selected: scoreFilter === sf }}
               >
-                <Text
-                  style={[
-                    styles.filterText,
-                    scoreFilter === sf && styles.filterTextActive,
-                  ]}
-                >
+                <Text style={[styles.filterText, scoreFilter === sf && styles.filterTextActive]}>
                   {sf}
                 </Text>
               </Pressable>
@@ -376,7 +359,12 @@ export default function HistoryScreen() {
                     </View>
 
                     <View style={styles.scoreContainer}>
-                      <Text style={[styles.scoreNumber, { color: getScoreClassification(life_score).color }]}>
+                      <Text
+                        style={[
+                          styles.scoreNumber,
+                          { color: getScoreClassification(life_score).color },
+                        ]}
+                      >
                         {life_score.toFixed(1)}
                       </Text>
                       <ScoreBadge score={life_score} size="xs" />

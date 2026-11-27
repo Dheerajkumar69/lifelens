@@ -60,8 +60,7 @@ export function computeProductivityScore(
   tasksCompleted?: number | null
 ): number {
   const base = Math.min(Math.max(0, deepWorkHours) / 8.0, 1.0) * 90;
-  const bonus =
-    tasksCompleted != null ? Math.min(Math.max(0, tasksCompleted) / 10, 1.0) * 10 : 0;
+  const bonus = tasksCompleted != null ? Math.min(Math.max(0, tasksCompleted) / 10, 1.0) * 10 : 0;
   return Math.round(Math.min(base + bonus, 100) * 10) / 10;
 }
 
@@ -83,10 +82,7 @@ export function getScoreBand(score: number): { label: string; color: string } {
 
 export function calculateEstimatedLifeScore(input: LifeScoreInput): LifeScoreBreakdown {
   const sleep_score = computeSleepScore(input.sleep_hours, input.sleep_quality);
-  const productivity_score = computeProductivityScore(
-    input.deep_work_hours,
-    input.tasks_completed
-  );
+  const productivity_score = computeProductivityScore(input.deep_work_hours, input.tasks_completed);
   const health_score = computeHealthScore(input.steps, input.active_minutes);
   const finance_score = computeFinanceScore(input.daily_spend);
 
@@ -113,4 +109,3 @@ export function calculateEstimatedLifeScore(input: LifeScoreInput): LifeScoreBre
     band: getScoreBand(life_score),
   };
 }
-

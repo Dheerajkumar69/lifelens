@@ -42,18 +42,27 @@ export function DailyBriefingCard({
             <Ionicons name="sunny" size={17} color="#D97706" />
           </View>
           <View style={{ flexShrink: 1 }}>
-            <Text style={styles.greetingText} numberOfLines={1}>{displayGreeting}</Text>
+            <Text style={styles.greetingText} numberOfLines={1}>
+              {displayGreeting}
+            </Text>
             <Text style={styles.dateText}>{briefing.title.replace('Morning Briefing — ', '')}</Text>
           </View>
         </View>
 
         {/* Recovery Score Pill */}
-        <View style={[styles.recoveryBadge, { backgroundColor: tierBg, borderColor: getCategoryBadgeBg(tierColor, 0.35), borderWidth: 1 }]}>
+        <View
+          style={[
+            styles.recoveryBadge,
+            {
+              backgroundColor: tierBg,
+              borderColor: getCategoryBadgeBg(tierColor, 0.35),
+              borderWidth: 1,
+            },
+          ]}
+        >
           <Text style={[styles.recoveryScoreVal, { color: tierColor }]}>{recScore ?? '—'}</Text>
           <Text style={styles.recoveryScoreMax}>/100</Text>
-          <Text style={[styles.recoveryTierText, { color: tierColor }]}>
-            {classification.name}
-          </Text>
+          <Text style={[styles.recoveryTierText, { color: tierColor }]}>{classification.name}</Text>
         </View>
       </View>
 
@@ -238,4 +247,3 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
-

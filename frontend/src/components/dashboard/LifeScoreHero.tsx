@@ -7,22 +7,19 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 
-import { colors }  from '@/src/theme/colors';
+import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
-import { radius }  from '@/src/theme/radius';
+import { radius } from '@/src/theme/radius';
 import CircularProgress from './CircularProgress';
 import { ScoreBadge } from '@/src/components/ui/ScoreBadge';
 import { getScoreClassification } from '@/src/utils/scoreClassification';
 
 interface LifeScoreHeroProps {
-  score?:  number;
+  score?: number;
   change?: number;
 }
 
-export default function LifeScoreHero({
-  score = 0,
-  change = 0,
-}: LifeScoreHeroProps) {
+export default function LifeScoreHero({ score = 0, change = 0 }: LifeScoreHeroProps) {
   const hasScore = typeof score === 'number' && !isNaN(score) && score > 0;
   const safeScore = hasScore ? score : 0;
   const safeChange = typeof change === 'number' && !isNaN(change) ? change : 0;
@@ -77,18 +74,16 @@ export default function LifeScoreHero({
               { backgroundColor: isPositive ? colors.softGreen : '#FDE8E8' },
             ]}
           >
-            <Text
-              style={[
-                styles.changeText,
-                { color: isPositive ? '#15803D' : colors.error },
-              ]}
-            >
-              {isPositive ? '↑' : '↓'} {changeSign}{safeChange.toFixed(1)} from yesterday
+            <Text style={[styles.changeText, { color: isPositive ? '#15803D' : colors.error }]}>
+              {isPositive ? '↑' : '↓'} {changeSign}
+              {safeChange.toFixed(1)} from yesterday
             </Text>
           </View>
         ) : (
           <Text style={styles.emptyChangeText}>
-            {hasScore ? 'Baseline maintained vs yesterday' : 'Log sleep, focus, or workouts to calculate today\'s score'}
+            {hasScore
+              ? 'Baseline maintained vs yesterday'
+              : "Log sleep, focus, or workouts to calculate today's score"}
           </Text>
         )}
       </View>

@@ -1,12 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,10 +15,7 @@ type SignUpScreenProps = {
   onSignIn?: () => void;
 };
 
-export function SignUpScreen({
-  onSignUp,
-  onSignIn,
-}: SignUpScreenProps) {
+export function SignUpScreen({ onSignUp, onSignIn }: SignUpScreenProps) {
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -91,7 +81,6 @@ export function SignUpScreen({
   return (
     <Screen keyboardAvoid scroll={true} style={{ backgroundColor: colors.background }}>
       <View style={[styles.container, { paddingTop: Math.max(insets.top, spacing.xl) }]}>
-        
         {/* Branding (Top Section) */}
         <Animated.View
           style={[
@@ -127,13 +116,15 @@ export function SignUpScreen({
               opacity: cardFadeAnim,
               transform: [{ translateY: cardSlideAnim }],
               paddingBottom: Math.max(insets.bottom, spacing.xxl) + spacing.lg,
-            }
+            },
           ]}
         >
           {/* Header */}
           <View style={styles.welcomeSection}>
             <Text style={styles.welcomeTitle}>Create Account</Text>
-            <Text style={styles.welcomeSubtitle}>Unlock automated correlation discovery & behavioral insights</Text>
+            <Text style={styles.welcomeSubtitle}>
+              Unlock automated correlation discovery & behavioral insights
+            </Text>
           </View>
 
           {/* Full Name */}
@@ -273,7 +264,6 @@ export function SignUpScreen({
             </Pressable>
           </View>
         </Animated.View>
-
       </View>
     </Screen>
   );

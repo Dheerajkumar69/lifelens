@@ -38,11 +38,13 @@ class VoiceSynthesizeRequest(BaseModel):
 
 class VoiceSynthesizeResponse(BaseModel):
     """Result of Text-to-Speech synthesis."""
-    audio_base64: str = Field(..., description="Base64-encoded audio payload")
-    format: str = Field("wav", description="Audio format (wav or mp3)")
+    audio_base64: Optional[str] = Field(None, description="Base64-encoded audio payload, or None when TTS is unavailable")
+    format: str = Field("wav", description="Audio format (wav, mp3, or none)")
     mime_type: str = Field("audio/wav", description="MIME type for browser / audio player playback")
     duration_estimate_seconds: float = Field(..., description="Estimated audio playback duration in seconds")
     cleaned_text: str = Field(..., description="Normalized text stripped of markdown for speech")
+    tts_available: bool = Field(True, description="Whether real TTS audio was synthesized")
+    unavailable_reason: Optional[str] = Field(None, description="User-facing reason when TTS audio is unavailable")
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -55,7 +57,9 @@ class VoiceChatResponse(BaseModel):
     reply_text: str = Field(..., description="Full analytical markdown narrative")
     spoken_text: str = Field(..., description="Spoken version of response stripped of markdown")
     audio_base64: Optional[str] = Field(None, description="Synthesized TTS speech in base64")
-    format: str = Field("wav", description="Audio container format (wav or mp3)")
+    format: str = Field("wav", description="Audio container format (wav, mp3, or none)")
+    tts_available: bool = Field(True, description="Whether real TTS audio was synthesized")
+    tts_error: Optional[str] = Field(None, description="User-facing notice when TTS is unavailable")
     tool_calls: Optional[List[Dict[str, Any]]] = None
     cards: Optional[List[Dict[str, Any]]] = None
     disclaimer: Optional[str] = None

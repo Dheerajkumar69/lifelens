@@ -43,9 +43,9 @@ def upgrade() -> None:
         sa.Column('timezone', sa.String(50), nullable=False, server_default='UTC'),
         sa.Column('token_version', sa.Integer(), nullable=False, server_default='0'),
         sa.Column('created_at', sa.DateTime(timezone=True),
-                  server_default=sa.text('now()'), nullable=False),
+                  server_default=sa.func.now(), nullable=False),
         sa.Column('updated_at', sa.DateTime(timezone=True),
-                  server_default=sa.text('now()'), nullable=False),
+                  server_default=sa.func.now(), nullable=False),
         sa.UniqueConstraint('email', name='uq_users_email'),
     )
     op.create_index('idx_users_email', 'users', ['email'])
@@ -73,7 +73,7 @@ def upgrade() -> None:
         sa.Column('energy_level', sa.SmallInteger(), nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True),
-                  server_default=sa.text('now()'), nullable=False),
+                  server_default=sa.func.now(), nullable=False),
         sa.ForeignKeyConstraint(['user_id'], ['users.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('user_id', 'date', name='uq_daily_entries_user_date'),
         sa.CheckConstraint('sleep_hours >= 0 AND sleep_hours <= 24', name='ck_sleep_hours_range'),
@@ -147,7 +147,7 @@ def upgrade() -> None:
         sa.Column('data_payload', postgresql.JSONB(), nullable=True),
         sa.Column('is_read', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('created_at', sa.DateTime(timezone=True),
-                  server_default=sa.text('now()'), nullable=False),
+                  server_default=sa.func.now(), nullable=False),
         sa.ForeignKeyConstraint(['user_id'], ['users.id'], ondelete='CASCADE'),
     )
     op.create_index('idx_insights_user_date', 'insights', ['user_id', 'date'])
@@ -161,7 +161,7 @@ def upgrade() -> None:
         sa.Column('user_id', postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column('model_type', sa.String(50), nullable=False),
         sa.Column('trained_at', sa.DateTime(timezone=True),
-                  server_default=sa.text('now()'), nullable=False),
+                  server_default=sa.func.now(), nullable=False),
         sa.Column('n_samples', sa.Integer(), nullable=True),
         sa.Column('metrics', postgresql.JSONB(), nullable=True),
         sa.Column('parameters', postgresql.JSONB(), nullable=True),

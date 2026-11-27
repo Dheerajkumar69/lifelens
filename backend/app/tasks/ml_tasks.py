@@ -345,21 +345,128 @@ async def _save_model_metadata(db, uid, model_type: str, n_samples: int, metrics
         db.add(meta)
 
 
+PIPELINE_BATCH_SIZE = 5
+PIPELINE_BATCH_STAGGER_SEC = 15
+PIPELINE_TASK_EXPIRES_SEC = 82800  # 23 hours (expire before next daily beat)
+PIPELINE_CIRCUIT_BREAKER_THRESHOLD = 3
+PIPELINE_CIRCUIT_COOLDOWN_SEC = 300
+
+
+class _PipelineCircuitBreaker:
+    """Thread-safe circuit breaker protecting the Celery broker/worker pool during fan-out."""
+
+    def __init__(self, failure_threshold: int, cooldown_seconds: float):
+        import threading
+        self.failure_threshold = failure_threshold
+        self.cooldown_seconds = cooldown_seconds
+        self._consecutive_failures = 0
+        self._opened_at: float | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def is_open(self) -> bool:
+        import time
+        with self._lock:
+            if self._opened_at is None:
+                return False
+            if time.monotonic() - self._opened_at >= self.cooldown_seconds:
+                self._opened_at = None
+                self._consecutive_failures = 0
+                return False
+            return True
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._consecutive_failures = 0
+            self._opened_at = None
+
+    def record_failure(self) -> bool:
+        """Record a dispatch failure. Returns True if the circuit breaker just tripped."""
+        import time
+        with self._lock:
+            self._consecutive_failures += 1
+            if self._consecutive_failures >= self.failure_threshold:
+                self._opened_at = time.monotonic()
+                return True
+            return False
+
+    def reset(self) -> None:
+        with self._lock:
+            self._consecutive_failures = 0
+            self._opened_at = None
+
+
+_pipeline_circuit_breaker = _PipelineCircuitBreaker(
+    failure_threshold=PIPELINE_CIRCUIT_BREAKER_THRESHOLD,
+    cooldown_seconds=PIPELINE_CIRCUIT_COOLDOWN_SEC,
+)
+
+
 @celery_app.task(name="app.tasks.ml_tasks.full_pipeline_for_all_users")
-def full_pipeline_for_all_users():
-    """Daily beat task — retrain/refresh all active users."""
-    run_async(_refresh_all_users())
+def full_pipeline_for_all_users() -> dict:
+    """Daily beat task — retrain/refresh all active users with bounded concurrency & circuit breaker."""
+    return run_async(_refresh_all_users())
 
 
-async def _refresh_all_users():
+async def _refresh_all_users() -> dict:
+    import logging
     from app.models.user import User
+
+    logger = logging.getLogger(__name__)
+
+    if _pipeline_circuit_breaker.is_open:
+        logger.warning("full_pipeline_for_all_users skipped: circuit breaker is open")
+        return {
+            "status": "circuit_open",
+            "total_active_users": 0,
+            "dispatched": 0,
+            "failed": 0,
+            "skipped": 0,
+        }
+
     async with AsyncSessionLocal() as db:
-        result = await db.execute(select(User.id))
+        result = await db.execute(select(User.id).where(User.is_active.is_(True)))
         user_ids = [str(row[0]) for row in result.fetchall()]
 
     today = date.today().isoformat()
-    for uid in user_ids:
-        run_full_pipeline.delay(uid, today)
+    dispatched = 0
+    failed = 0
+    skipped = 0
+
+    for idx, uid in enumerate(user_ids):
+        if _pipeline_circuit_breaker.is_open:
+            skipped = len(user_ids) - idx
+            break
+
+        countdown = (dispatched // PIPELINE_BATCH_SIZE) * PIPELINE_BATCH_STAGGER_SEC
+        try:
+            run_full_pipeline.apply_async(
+                args=(uid, today),
+                countdown=countdown,
+                expires=PIPELINE_TASK_EXPIRES_SEC,
+            )
+            _pipeline_circuit_breaker.record_success()
+            dispatched += 1
+        except Exception as exc:
+            failed += 1
+            tripped = _pipeline_circuit_breaker.record_failure()
+            logger.error(f"Failed to dispatch run_full_pipeline for user {uid}: {exc}")
+            if tripped:
+                logger.error(
+                    f"Circuit breaker tripped after {PIPELINE_CIRCUIT_BREAKER_THRESHOLD} "
+                    "consecutive dispatch failures; aborting remaining users."
+                )
+                skipped = len(user_ids) - (idx + 1)
+                break
+
+    status_str = "circuit_open" if _pipeline_circuit_breaker.is_open else "completed"
+    return {
+        "status": status_str,
+        "total_active_users": len(user_ids),
+        "dispatched": dispatched,
+        "failed": failed,
+        "skipped": skipped,
+    }
 
 
 # ---------------------------------------------------------------------------
