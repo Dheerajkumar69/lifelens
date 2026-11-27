@@ -71,10 +71,18 @@ export function SleepTrackerModal({ visible, onClose, onSuccess }: SleepTrackerM
       Alert.alert('Format Error', 'Bedtime and Wake time must be in HH:MM format (e.g. 23:00).');
       return;
     }
+    if (durationHours <= 0) {
+      Alert.alert('Invalid Times', 'Bedtime and wake time must be different.');
+      return;
+    }
+    if (durationHours > 16) {
+      Alert.alert('Invalid Duration', 'A sleep session cannot exceed 16 hours.');
+      return;
+    }
 
     setLoading(true);
     try {
-      await nativeSleepService.recordNativeSleepSession({
+      const result = await nativeSleepService.recordNativeSleepSession({
         date,
         bedtime,
         wakeTime,
@@ -82,18 +90,23 @@ export function SleepTrackerModal({ visible, onClose, onSuccess }: SleepTrackerM
         restingHeartRate,
       });
 
-      Alert.alert('Sleep Logged', `Logged ${durationHours}h of sleep with circadian drift tracking.`, [
-        {
-          text: 'OK',
-          onPress: () => {
-            onClose();
-            onSuccess?.();
+      Alert.alert(
+        'Sleep Logged',
+        `Logged ${result.sleepHours}h of sleep with circadian drift tracking.`,
+        [
+          {
+            text: 'OK',
+            onPress: () => {
+              onClose();
+              onSuccess?.();
+            },
           },
-        },
-      ]);
+        ]
+      );
     } catch (err) {
       console.error('[SleepTrackerModal] Save error:', err);
-      Alert.alert('Error', 'Failed to save native sleep session. Please try again.');
+      const msg = err instanceof Error ? err.message : 'Failed to save native sleep session.';
+      Alert.alert('Error', msg);
     } finally {
       setLoading(false);
     }

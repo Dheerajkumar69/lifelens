@@ -93,41 +93,26 @@ export async function updateDailySteps(
   const safeSteps = Math.max(0, Math.round(steps));
 
   try {
-    // 1. Try health ingestion endpoint which merges steps and recalculates LifeScore
+    // The ingestion endpoint merges only the supplied metrics, so a step sync
+    // can never overwrite sleep, screen time or spending for the day.
     await ingestionApi.ingestHealth({
-      source: 'MANUAL',
+      source: 'NATIVE',
       date: dateStr,
-      sleep_hours: 0,
-      sleep_quality: 1,
       steps: safeSteps,
       active_minutes: options?.activeMinutes ?? null,
       calories_burned: options?.caloriesBurned ?? null,
       auto_merge_daily_entry: true,
     });
   } catch {
-    // 2. Fallback to entry update or creation
+    // Offline: api.update enqueues the partial update and replays it later.
     try {
       await entriesApi.update(dateStr, {
         steps: safeSteps,
         active_minutes: options?.activeMinutes,
         calories_burned: options?.caloriesBurned,
       });
-    } catch {
-      try {
-        await entriesApi.create({
-          date: dateStr,
-          sleep_hours: 7.0,
-          sleep_quality: 3,
-          screen_time_hours: 4.0,
-          steps: safeSteps,
-          active_minutes: options?.activeMinutes ?? 30,
-          calories_burned: options?.caloriesBurned ?? 250,
-          deep_work_hours: 3.0,
-          daily_spend: 0,
-        });
-      } catch (err) {
-        console.warn('[nativeActivityService] Step update fallback failed:', err);
-      }
+    } catch (err) {
+      console.warn('[nativeActivityService] Step update failed:', err);
     }
   }
 }

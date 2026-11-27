@@ -37,12 +37,23 @@ export interface CircadianMetrics {
 const STORAGE_KEY_PREFIX = '@lifelens_sleep_session_';
 
 /**
+ * Parses a clock string. Returns minutes from midnight, or null when invalid.
+ */
+export function parseClockTime(timeStr: string): number | null {
+  if (!timeStr || typeof timeStr !== 'string') return null;
+  const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+/**
  * Converts "HH:MM" to minutes from midnight (0 - 1439).
  */
 export function timeToMinutes(timeStr: string): number {
-  if (!timeStr || typeof timeStr !== 'string') return 0;
-  const [h, m] = timeStr.split(':').map((v) => parseInt(v, 10) || 0);
-  return h * 60 + m;
+  return parseClockTime(timeStr) ?? 0;
 }
 
 /**
@@ -60,13 +71,13 @@ export function minutesToTime(totalMins: number): string {
  * Handles crossing midnight (e.g. 23:00 to 07:00 = 8h).
  */
 export function calculateSleepDurationHours(bedtime: string, wakeTime: string): number {
-  const bedMins = timeToMinutes(bedtime);
-  let wakeMins = timeToMinutes(wakeTime);
-  if (wakeMins <= bedMins) {
+  const bedMins = parseClockTime(bedtime);
+  let wakeMins = parseClockTime(wakeTime);
+  if (bedMins === null || wakeMins === null || wakeMins === bedMins) return 0;
+  if (wakeMins < bedMins) {
     wakeMins += 1440; // Crossed midnight
   }
-  const diffHours = (wakeMins - bedMins) / 60;
-  return Math.round(diffHours * 100) / 100;
+  return Math.round(((wakeMins - bedMins) / 60) * 100) / 100;
 }
 
 /**
@@ -79,7 +90,7 @@ export function calculateCircadianDrift(
 ): CircadianMetrics {
   const bedMins = timeToMinutes(bedtime);
   let wakeMins = timeToMinutes(wakeTime);
-  if (wakeMins <= bedMins) {
+  if (wakeMins < bedMins) {
     wakeMins += 1440;
   }
 
@@ -147,6 +158,8 @@ export function synthesizeUltradianSleepStages(
   }
 
   const totalSleepMins = Math.round(durHours * 60);
+  if (totalSleepMins <= 0) return intervals;
+
   const cycleCount = Math.max(1, Math.round(totalSleepMins / 90));
   let cursor = new Date(sleepStartDate.getTime());
   let remainingMins = totalSleepMins;
@@ -154,59 +167,35 @@ export function synthesizeUltradianSleepStages(
   for (let c = 0; c < cycleCount; c++) {
     const isFirstHalf = c < Math.ceil(cycleCount / 2);
     const cyclesLeft = cycleCount - c;
-    const cycleMins = Math.round(remainingMins / cyclesLeft);
+    // Never allocate more minutes than remain; short windows still add up.
+    const cycleMins = Math.min(remainingMins, Math.round(remainingMins / cyclesLeft));
     remainingMins -= cycleMins;
 
     // Deep is higher in first half (e.g. 25-30m), lower later (0-10m)
-    const deepMins = isFirstHalf ? Math.round(cycleMins * 0.32) : Math.round(cycleMins * 0.08);
+    const deepMins = Math.min(cycleMins, Math.round(cycleMins * (isFirstHalf ? 0.32 : 0.08)));
     // REM is lower in first half (10-15m), higher later (25-35m)
-    const remMins = isFirstHalf ? Math.round(cycleMins * 0.12) : Math.round(cycleMins * 0.35);
-    // Awake micro-arousal between cycles
-    const awakeMins = c < cycleCount - 1 ? 3 : 0;
-    // Core/Light is remainder
-    const coreMins = Math.max(10, cycleMins - deepMins - remMins - awakeMins);
+    const remMins = Math.min(cycleMins - deepMins, Math.round(cycleMins * (isFirstHalf ? 0.12 : 0.35)));
+    // Awake micro-arousal between cycles, bounded by what is left
+    const awakeMins = c < cycleCount - 1 ? Math.min(3, cycleMins - deepMins - remMins) : 0;
+    // Core/Light gets the remainder so each cycle sums exactly to cycleMins
+    const coreMins = cycleMins - deepMins - remMins - awakeMins;
 
-    // Deep Stage
-    const deepEnd = new Date(cursor.getTime() + deepMins * 60000);
-    intervals.push({
-      start_time: cursor.toISOString(),
-      end_time: deepEnd.toISOString(),
-      stage: 'deep',
-      duration_minutes: deepMins,
-    });
-    cursor = deepEnd;
-
-    // Core Stage
-    const coreEnd = new Date(cursor.getTime() + coreMins * 60000);
-    intervals.push({
-      start_time: cursor.toISOString(),
-      end_time: coreEnd.toISOString(),
-      stage: 'core',
-      duration_minutes: coreMins,
-    });
-    cursor = coreEnd;
-
-    // REM Stage
-    const remEnd = new Date(cursor.getTime() + remMins * 60000);
-    intervals.push({
-      start_time: cursor.toISOString(),
-      end_time: remEnd.toISOString(),
-      stage: 'rem',
-      duration_minutes: remMins,
-    });
-    cursor = remEnd;
-
-    // Micro Awake
-    if (awakeMins > 0) {
-      const awakeEnd = new Date(cursor.getTime() + awakeMins * 60000);
+    const push = (stage: string, mins: number) => {
+      if (mins <= 0) return;
+      const end = new Date(cursor.getTime() + mins * 60000);
       intervals.push({
         start_time: cursor.toISOString(),
-        end_time: awakeEnd.toISOString(),
-        stage: 'awake',
-        duration_minutes: awakeMins,
+        end_time: end.toISOString(),
+        stage,
+        duration_minutes: mins,
       });
-      cursor = awakeEnd;
-    }
+      cursor = end;
+    };
+
+    push('deep', deepMins);
+    push('core', coreMins);
+    push('rem', remMins);
+    push('awake', awakeMins);
   }
 
   return intervals;
@@ -223,7 +212,26 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
   circadian: CircadianMetrics;
   summary?: SleepSummaryResponse;
 }> {
+  if (parseClockTime(input.bedtime) === null || parseClockTime(input.wakeTime) === null) {
+    throw new Error('Bedtime and wake time must be valid 24-hour HH:MM values.');
+  }
   const durationHours = calculateSleepDurationHours(input.bedtime, input.wakeTime);
+  if (durationHours <= 0) {
+    throw new Error('Bedtime and wake time must be different.');
+  }
+  if (durationHours > 16) {
+    throw new Error('A sleep session cannot exceed 16 hours. Check the bedtime and wake time.');
+  }
+  if (input.sleepQuality < 1 || input.sleepQuality > 5) {
+    throw new Error('Sleep quality must be between 1 and 5.');
+  }
+  if (
+    input.restingHeartRate != null &&
+    (input.restingHeartRate < 30 || input.restingHeartRate > 220)
+  ) {
+    throw new Error('Resting heart rate must be between 30 and 220 bpm.');
+  }
+
   const circadian = calculateCircadianDrift(input.bedtime, input.wakeTime);
 
   const intervals = input.customIntervals && input.customIntervals.length > 0
@@ -235,6 +243,15 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
         input.inBedLeadMinutes ?? 15
       );
 
+  // Backend counts only asleep stages; match it so the entry and summary agree.
+  const asleepMins = intervals
+    .filter((i) => {
+      const stage = (i.stage ?? '').toLowerCase();
+      return stage !== 'awake' && stage !== 'in_bed';
+    })
+    .reduce((sum, i) => sum + (i.duration_minutes ?? 0), 0);
+  const asleepHours = Math.round((asleepMins / 60) * 100) / 100;
+
   // 1. Cache locally on device
   try {
     await AsyncStorage.setItem(
@@ -242,6 +259,7 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
       JSON.stringify({
         ...input,
         durationHours,
+        asleepHours,
         circadian,
         timestamp: new Date().toISOString(),
       })
@@ -252,7 +270,11 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
 
   // 2. Dispatch intervals batch to backend
   try {
-    await telemetryApi.sleepIntervals.createBatch({ intervals });
+    await telemetryApi.sleepIntervals.createBatch({
+      intervals,
+      resting_heart_rate: input.restingHeartRate ?? null,
+      auto_merge_daily_entry: true,
+    });
   } catch (err) {
     console.warn('[nativeSleepService] Backend sleep intervals batch dispatch failed:', err);
   }
@@ -260,7 +282,7 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
   // 3. Update or create DailyEntry with sleep fields
   try {
     await entriesApi.update(input.date, {
-      sleep_hours: durationHours,
+      sleep_hours: asleepHours,
       sleep_quality: input.sleepQuality,
       sleep_bedtime: input.bedtime,
       resting_heart_rate: input.restingHeartRate ?? null,
@@ -270,7 +292,7 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
     try {
       await entriesApi.create({
         date: input.date,
-        sleep_hours: durationHours,
+        sleep_hours: asleepHours,
         sleep_quality: input.sleepQuality,
         sleep_bedtime: input.bedtime,
         resting_heart_rate: input.restingHeartRate ?? null,
@@ -293,7 +315,7 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
   }
 
   return {
-    sleepHours: durationHours,
+    sleepHours: asleepHours,
     sleepQuality: input.sleepQuality,
     intervals,
     circadian,
@@ -302,6 +324,7 @@ export async function recordNativeSleepSession(input: SleepSessionInput): Promis
 }
 
 export const nativeSleepService = {
+  parseClockTime,
   timeToMinutes,
   minutesToTime,
   calculateSleepDurationHours,

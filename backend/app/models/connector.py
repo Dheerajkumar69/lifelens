@@ -9,6 +9,8 @@ from app.database import Base
 
 
 class DataConnectorType(str, Enum):
+    # LifeLens' own in-app tracker (pedometer, sleep session timers).
+    NATIVE = "NATIVE"
     APPLE_HEALTH = "APPLE_HEALTH"
     GOOGLE_HEALTH_CONNECT = "GOOGLE_HEALTH_CONNECT"
     DEVICE_USAGE = "DEVICE_USAGE"

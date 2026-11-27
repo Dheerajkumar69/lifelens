@@ -27,6 +27,11 @@ import type { User, DailyEntry } from '@/src/types/api.types';
 import { ConnectorsHubModal } from '@/src/components/connectors/ConnectorsHubModal';
 import { ScoreBadge } from '@/src/components/ui/ScoreBadge';
 import { getScoreClassification } from '@/src/utils/scoreClassification';
+import {
+  getAutoTrackingStatus,
+  startAutoTracking,
+  stopAutoTracking,
+} from '@/src/services/autoTrackingService';
 
 const STORAGE_KEYS = {
   DAILY_INSIGHTS: '@lifelens_settings_daily_insights',
@@ -55,6 +60,9 @@ export default function SettingsScreen() {
   const [focusTracking, setFocusTracking] = useState(true);
   const [haptics, setHaptics] = useState(true);
   const [cloudSync, setCloudSync] = useState(true);
+  const [autoTracking, setAutoTracking] = useState(false);
+  const [autoTrackingBusy, setAutoTrackingBusy] = useState(false);
+  const [autoTrackingLastSync, setAutoTrackingLastSync] = useState<string | null>(null);
 
   // Load persisted toggle settings
   useEffect(() => {
@@ -78,6 +86,31 @@ export default function SettingsScreen() {
     }
     loadPreferences();
   }, []);
+
+  useEffect(() => {
+    getAutoTrackingStatus()
+      .then((status) => {
+        setAutoTracking(status.enabled);
+        setAutoTrackingLastSync(status.lastSyncAt);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleToggleAutoTracking = async (enabled: boolean) => {
+    setAutoTracking(enabled);
+    setAutoTrackingBusy(true);
+    try {
+      const status = enabled ? await startAutoTracking() : await stopAutoTracking();
+      setAutoTracking(status.enabled);
+      setAutoTrackingLastSync(status.lastSyncAt);
+    } catch (err) {
+      setAutoTracking(!enabled);
+      const msg = err instanceof Error ? err.message : 'Could not update tracking.';
+      Alert.alert('Tracking Error', msg);
+    } finally {
+      setAutoTrackingBusy(false);
+    }
+  };
 
   const saveToggle = async (key: string, value: boolean, setter: (v: boolean) => void) => {
     setter(value);
@@ -442,6 +475,47 @@ export default function SettingsScreen() {
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </Pressable>
+          </View>
+        </View>
+
+        {/* Automatic Native Tracking */}
+        <View style={styles.section}>
+          <Text style={styles.sectionHeader}>AUTOMATIC TRACKING</Text>
+          <View style={styles.card}>
+            <View style={styles.settingRow}>
+              <View style={styles.settingLeft}>
+                <View style={[styles.settingIconWrap, { backgroundColor: '#E8F5E9' }]}>
+                  <Ionicons name="pulse" size={18} color="#15803D" />
+                </View>
+                <View style={styles.settingTextCol}>
+                  <Text style={styles.settingTitle}>LifeLens Native Tracking</Text>
+                  <Text style={styles.settingDesc}>
+                    {autoTracking
+                      ? autoTrackingLastSync
+                        ? `Active · last sync ${new Date(autoTrackingLastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                        : 'Active · screen time and unlocks are being recorded'
+                      : 'Start to record screen time, unlocks and sync sleep, steps & workouts'}
+                  </Text>
+                </View>
+              </View>
+              {autoTrackingBusy ? (
+                <ActivityIndicator size="small" color={colors.darkButton} />
+              ) : (
+                <Switch
+                  value={autoTracking}
+                  onValueChange={handleToggleAutoTracking}
+                  disabled={autoTrackingBusy}
+                  trackColor={{ false: colors.border, true: colors.darkButton }}
+                  thumbColor="#FFFFFF"
+                  accessibilityLabel="Enable automatic native tracking"
+                />
+              )}
+            </View>
+            <View style={styles.rowDivider} />
+            <Text style={[styles.settingDesc, { paddingHorizontal: 16, paddingBottom: 12 }]}>
+              Tracks only while LifeLens is open or in memory. Logged sessions are saved on
+              the device and synced when you return — no data is lost if the OS suspends the app.
+            </Text>
           </View>
         </View>
 

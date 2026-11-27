@@ -1,7 +1,14 @@
 import { Tabs } from 'expo-router';
+import { useEffect } from 'react';
 import FloatingTabBar from '@/src/components/navigation/FloatingTabBar';
+import { restoreAutoTracking } from '@/src/services/autoTrackingService';
 
 export default function TabLayout() {
+  // Resume the user's tracking choice after a relaunch.
+  useEffect(() => {
+    restoreAutoTracking().catch(() => {});
+  }, []);
+
   return (
     <Tabs
       screenOptions={{

@@ -10,6 +10,7 @@ import {
   TextInput,
   Alert,
   Platform,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,7 +28,7 @@ import {
 import { syncHealthMetrics } from '@/src/services/healthSyncService';
 import { syncDeviceUsage } from '@/src/services/deviceUsageService';
 import { uploadAndIngestStatement } from '@/src/services/statementParserService';
-import { ingestionApi } from '@/src/services/api';
+import { ingestionApi, syncOfflineMutations } from '@/src/services/api';
 import { CONFIG } from '@/src/config';
 import type { DataConnector, DataConnectorType } from '@/src/types/api.types';
 
@@ -36,6 +37,36 @@ interface ConnectorsHubModalProps {
   onClose: () => void;
   onSyncComplete?: () => void;
 }
+
+const EXTERNAL_PROVIDERS: Array<{
+  title: string;
+  note: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  color: string;
+  url: string;
+}> = [
+  {
+    title: 'Apple Health',
+    note: 'HealthKit · iPhone — requires a native iOS build',
+    icon: 'heart',
+    color: '#FF4757',
+    url: 'https://www.apple.com/ios/health/',
+  },
+  {
+    title: 'Android Health Connect',
+    note: 'Health Connect · Android — requires a native Android build',
+    icon: 'fitness',
+    color: '#15803D',
+    url: 'https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata',
+  },
+  {
+    title: 'Google Fit',
+    note: 'Google Fit · Android — requires a native Android build',
+    icon: 'walk',
+    color: '#2563EB',
+    url: 'https://play.google.com/store/apps/details?id=com.google.android.apps.fitness',
+  },
+];
 
 export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
   visible,
@@ -123,7 +154,7 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
     try {
       const res = await syncHealthMetrics();
       setRecentLogs((prev) => [
-        `Imported sleep & activity from HealthKit • Just now`,
+        `Imported sleep & activity from your health provider • Just now`,
         ...prev.slice(0, 4),
       ]);
       await loadConnectors();
@@ -131,7 +162,7 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
       Alert.alert('Health Sync', `Imported health metrics for ${res.details?.date || 'today'}.`);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Health sync failed';
-      Alert.alert('Error', msg);
+      Alert.alert('Health Sync Unavailable', msg);
     } finally {
       setSyncingKey(null);
     }
@@ -150,7 +181,33 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
       Alert.alert('Device Usage Sync', `Imported ${res.records_ingested} app foreground sessions.`);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Usage sync failed';
-      Alert.alert('Error', msg);
+      Alert.alert('Device Usage Unavailable', msg);
+    } finally {
+      setSyncingKey(null);
+    }
+  };
+
+  const handleSyncNative = async () => {
+    setSyncingKey('native');
+    try {
+      const result = await syncOfflineMutations();
+      if (result.succeeded > 0) {
+        setRecentLogs((prev) => [
+          `Synced ${result.succeeded} queued native sessions • Just now`,
+          ...prev.slice(0, 4),
+        ]);
+      }
+      await loadConnectors();
+      if (onSyncComplete) onSyncComplete();
+      Alert.alert(
+        'Native Sync',
+        result.totalProcessed === 0
+          ? 'Nothing is queued. Open the sleep, workout or step log to record a new session.'
+          : `Synced ${result.succeeded} of ${result.totalProcessed} queued changes.`
+      );
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Native sync failed';
+      Alert.alert('Native Sync Error', msg);
     } finally {
       setSyncingKey(null);
     }
@@ -281,7 +338,7 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
               <Text style={styles.syncBannerSubtitle}>
                 {lastSyncTime
                   ? `Last synced: ${new Date(lastSyncTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                  : 'Automated 06:00 AM daily sync active'}
+                  : 'Syncing from this device — no third-party account required'}
               </Text>
             </View>
             <TouchableOpacity
@@ -325,6 +382,20 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
             <ActivityIndicator size="large" color={colors.primary} style={{ marginVertical: 20 }} />
           ) : (
             <>
+              {/* 0. LifeLens native tracker */}
+              <ConnectorCard
+                title="LifeLens Native Tracking"
+                subtitle="Sleep sessions, workouts, steps, screen time & unlocks — recorded inside the app"
+                iconName="pulse"
+                iconColor="#15803D"
+                badgeText="Built-in"
+                connector={getConnector('NATIVE')}
+                isEnabled={isEnabled('NATIVE')}
+                onToggle={(val) => handleToggle('NATIVE', val)}
+                onPressSync={handleSyncNative}
+                isSyncing={syncingKey === 'native'}
+              />
+
               {/* 1. HealthKit / Health Connect */}
               <ConnectorCard
                 title="Apple Health / Health Connect"
@@ -379,6 +450,34 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
               />
             </>
           )}
+
+          {/* External provider guidance — honest about Expo Go limits */}
+          <Text style={[styles.sectionHeader, { marginTop: 24 }]}>EXTERNAL HEALTH APPS</Text>
+          <View style={styles.externalCard}>
+            <Text style={styles.externalNote}>
+              HealthKit, Health Connect and Google Fit need a native build with the matching
+              bridge. This Expo Go build cannot read or write them, so it will not pretend to
+              sync. The built-in LifeLens tracker above is the working alternative.
+            </Text>
+            {EXTERNAL_PROVIDERS.map((provider) => (
+              <TouchableOpacity
+                key={provider.title}
+                style={styles.providerRow}
+                onPress={() => Linking.openURL(provider.url).catch(() => {})}
+                accessibilityRole="link"
+                accessibilityLabel={`Open ${provider.title}`}
+              >
+                <View style={[styles.providerIconWrap, { backgroundColor: `${provider.color}18` }]}>
+                  <Ionicons name={provider.icon} size={18} color={provider.color} />
+                </View>
+                <View style={styles.providerTextWrap}>
+                  <Text style={styles.providerTitle}>{provider.title}</Text>
+                  <Text style={styles.providerSubtitle}>{provider.note}</Text>
+                </View>
+                <Ionicons name="open-outline" size={16} color={colors.textMuted} />
+              </TouchableOpacity>
+            ))}
+          </View>
 
           {/* Quick Statement Upload & Webhooks CTA */}
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
@@ -767,5 +866,46 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  externalCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  externalNote: {
+    fontSize: 12,
+    color: colors.secondaryText,
+    lineHeight: 17,
+    marginBottom: 6,
+  },
+  providerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  providerIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  providerTextWrap: {
+    flex: 1,
+  },
+  providerTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.primaryText,
+  },
+  providerSubtitle: {
+    fontSize: 11,
+    color: colors.secondaryText,
+    marginTop: 1,
   },
 });

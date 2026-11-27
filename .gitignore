@@ -60,6 +60,13 @@ backend/models/*.json
 *.sqlite
 *.sqlite3
 
+# Datasets (large raw external data)
+datasets/human_rhythms/
+datasets/studentlife/
+datasets/**/*.zip
+datasets/**/*.tar.bz2
+datasets/**/*.xlsx
+
 # Local/nested repos
 LifeLens-AI/
 

@@ -309,6 +309,8 @@ export interface SleepIntervalCreate {
 
 export interface SleepIntervalBatchCreate {
   intervals: SleepIntervalCreate[];
+  resting_heart_rate?: number | null;
+  auto_merge_daily_entry?: boolean;
 }
 
 export interface SleepSummaryResponse {
@@ -749,6 +751,7 @@ export interface VoiceChatResponse {
 // ── Automated Device Connectors & Native Ingestion (Phase 5) ────────────────
 
 export type DataConnectorType =
+  | 'NATIVE'
   | 'APPLE_HEALTH'
   | 'GOOGLE_HEALTH_CONNECT'
   | 'DEVICE_USAGE'
@@ -793,12 +796,13 @@ export interface HealthSleepInterval {
 
 export interface HealthIngestPayload {
   date: string; // YYYY-MM-DD
-  source: 'APPLE_HEALTH' | 'GOOGLE_HEALTH_CONNECT' | 'MANUAL';
-  sleep_hours: number;
-  sleep_quality: number;
+  source: 'APPLE_HEALTH' | 'GOOGLE_HEALTH_CONNECT' | 'NATIVE' | 'MANUAL';
+  // Every metric is optional: a pedometer sync sends only steps.
+  sleep_hours?: number | null;
+  sleep_quality?: number | null;
   sleep_bedtime?: string | null;
   sleep_intervals?: HealthSleepInterval[];
-  steps: number;
+  steps?: number | null;
   active_minutes?: number | null;
   calories_burned?: number | null;
   resting_heart_rate?: number | null;

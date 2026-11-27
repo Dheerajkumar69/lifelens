@@ -165,11 +165,22 @@ Backend API (FastAPI) ───► getDashboardData() [api.ts] ───► Dash
 - **Resilience**: Enforces a 20-second timeout, handles 401/403/429/400 HTTP statuses, and falls back to deterministic rule-based synthesis without blocking user workflows.
 - **Status Endpoint**: `GET /api/assistant/gemini/status` exposes `{ configured, provider, model, status }`.
 
+## Native Tracking & Background Lifecycle
+
+LifeLens records sleep, workouts, steps, screen time and unlocks without third-party health SDKs.
+
+- **Sleep**: `nativeSleepService` validates HH:MM ranges (maximum 16 hours), synthesizes stage intervals, and derives asleep hours excluding `AWAKE`/`IN_BED`. Backend durations always come from timestamps, never the client's `duration_minutes`.
+- **Activity**: `nativeActivityService.updateDailySteps` sends only `steps`/activity fields with `source: "NATIVE"`, so a pedometer sync cannot zero out sleep or other daily fields.
+- **Screen time**: `nativeScreenTracker` listens to `AppState`, persists per-day state, and flushes foreground duration on background transitions.
+- **Automatic tracking**: `autoTrackingService` persists the user's choice (`settings.tsx` switch), starts the screen tracker, flushes the offline queue every five minutes and on foreground return. React Native cannot keep a JS timer alive after the OS suspends the process; persisted sessions are replayed on the next launch. True OS-level background execution would require a native background task, which is outside the Expo Go constraint.
+- **External providers**: Apple Health/HealthKit, Android Health Connect and Google Fit require native bridges and are therefore not readable in Expo Go. The connectors hub states this plainly and links to the provider apps instead of fabricating sync results.
+- **Backend invariants**: health ingestion merges only supplied fields, maps native/manual sources to the `NATIVE` connector, derives sleep/workout durations from timestamps, counts `LIGHT` as sleep, deduplicates app-usage sessions, and computes total time in bed as the union of interval windows.
+
 ## Testing & Quality Assurance
 
-- **Frontend Tests**: 239 unit & integration tests passing (`npm test`, including 18 score classification tests).
+- **Frontend Tests**: 246 unit & integration tests passing (`npm test`, including native tracking hardening and score classification).
 - **TypeScript**: Complete zero-error type safety (`npm run typecheck`).
 - **Linting**: Clean ESLint run with 0 errors and 0 warnings (`npm run lint`).
 - **Expo Web Production Bundling**: Export succeeds with 0 errors (`npm run build:web`).
 - **Expo Dependencies**: `Dependencies are up to date` (`npx expo install --check`).
-- **Backend Tests**: 277 Pytest tests passing (`backend/.venv/bin/pytest backend/tests/ -v`).
+- **Backend Tests**: 291 Pytest tests passing, including `test_native_tracking_hardening.py` (`backend/.venv/bin/pytest backend/tests/ -v`).

@@ -351,19 +351,39 @@ async def create_app_usage(
     db: AsyncSession, user_id: str, data: AppUsageCreate
 ) -> AppUsageSession:
     uid = _to_uuid(user_id)
-    late_night = data.is_late_night if data.is_late_night is not None else _is_late_night(data.start_time)
+    app_name = data.app_name.strip()
+    start_utc = ensure_utc(data.start_time)
+
+    # Idempotent: a retried foreground session returns the row we already have.
+    dup_stmt = (
+        select(AppUsageSession)
+        .where(
+            and_(
+                AppUsageSession.user_id == uid,
+                AppUsageSession.app_name == app_name,
+                AppUsageSession.start_time == start_utc,
+            )
+        )
+        .limit(1)
+    )
+    dup_res = await db.execute(dup_stmt)
+    existing = dup_res.scalar_one_or_none()
+    if existing:
+        return existing
+
+    late_night = data.is_late_night if data.is_late_night is not None else _is_late_night(start_utc)
     session = AppUsageSession(
         id=uuid.uuid4(),
         user_id=uid,
-        app_name=data.app_name.strip(),
+        app_name=app_name,
         app_category=data.app_category.strip(),
         duration_minutes=data.duration_minutes,
-        start_time=data.start_time,
+        start_time=start_utc,
         is_late_night=late_night,
     )
     db.add(session)
     await db.flush()
-    await _rollup_app_usage(db, uid, data.start_time.date())
+    await _rollup_app_usage(db, uid, utc_date(start_utc))
     await db.commit()
     await db.refresh(session)
     return session
@@ -373,26 +393,54 @@ async def create_app_usage_batch(
     db: AsyncSession, user_id: str, items: list[AppUsageCreate]
 ) -> list[AppUsageSession]:
     uid = _to_uuid(user_id)
+    candidates: list[tuple[AppUsageCreate, datetime, str]] = []
+    seen: set[tuple[str, datetime]] = set()
+    for item in items:
+        start_utc = ensure_utc(item.start_time)
+        key = (item.app_name.strip(), start_utc)
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append((item, start_utc, key[0]))
+
+    affected_dates = {utc_date(start) for _, start, _ in candidates}
+    existing_keys: set[tuple[str, datetime]] = set()
+    for d in affected_dates:
+        start_dt = datetime.combine(d, datetime.min.time(), tzinfo=timezone.utc)
+        end_dt = datetime.combine(d, datetime.max.time(), tzinfo=timezone.utc)
+        res = await db.execute(
+            select(AppUsageSession).where(
+                and_(
+                    AppUsageSession.user_id == uid,
+                    AppUsageSession.start_time >= start_dt,
+                    AppUsageSession.start_time <= end_dt,
+                )
+            )
+        )
+        for s in res.scalars().all():
+            existing_keys.add((s.app_name, ensure_utc(s.start_time)))
+
     records = [
         AppUsageSession(
             id=uuid.uuid4(),
             user_id=uid,
-            app_name=item.app_name.strip(),
+            app_name=app_name,
             app_category=item.app_category.strip(),
             duration_minutes=item.duration_minutes,
-            start_time=item.start_time,
-            is_late_night=item.is_late_night if item.is_late_night is not None else _is_late_night(item.start_time),
+            start_time=start_utc,
+            is_late_night=item.is_late_night if item.is_late_night is not None else _is_late_night(start_utc),
         )
-        for item in items
+        for item, start_utc, app_name in candidates
+        if (app_name, start_utc) not in existing_keys
     ]
-    db.add_all(records)
-    await db.flush()
-    affected_dates = {item.start_time.date() for item in items}
-    for d in affected_dates:
-        await _rollup_app_usage(db, uid, d)
-    await db.commit()
-    for r in records:
-        await db.refresh(r)
+    if records:
+        db.add_all(records)
+        await db.flush()
+        for d in affected_dates:
+            await _rollup_app_usage(db, uid, d)
+        await db.commit()
+        for r in records:
+            await db.refresh(r)
     return records
 
 
@@ -896,8 +944,13 @@ async def _rollup_sleep_intervals(
     if not intervals:
         return
 
-    asleep_stages = {"CORE", "DEEP", "REM"}
+    # LIGHT is real sleep and must count the same way the summary counts it.
+    asleep_stages = {"CORE", "LIGHT", "DEEP", "REM"}
     asleep_mins = sum(i.duration_minutes for i in intervals if i.stage.upper() in asleep_stages)
+    if asleep_mins <= 0:
+        # Only AWAKE / IN_BED data: leave any existing sleep value alone
+        # instead of overwriting it with a fabricated zero-hour night.
+        return
     deep_mins = sum(i.duration_minutes for i in intervals if i.stage.upper() == "DEEP")
     rem_mins = sum(i.duration_minutes for i in intervals if i.stage.upper() == "REM")
     awake_count = sum(1 for i in intervals if i.stage.upper() == "AWAKE")
@@ -984,7 +1037,8 @@ async def create_sleep_interval(
         stage=stage,
         start_time=start_utc,
         end_time=end_utc,
-        duration_minutes=data.duration_minutes,
+        # Always derive from the window; a client's number is not evidence.
+        duration_minutes=int((end_utc - start_utc).total_seconds() // 60),
     )
     db.add(interval)
     await db.flush()
@@ -1028,14 +1082,17 @@ async def create_sleep_intervals_batch(
         if key in existing_keys:
             continue
         existing_keys.add(key)
+        start_utc = ensure_utc(item.start_time)
+        end_utc = ensure_utc(item.end_time)
         rec = SleepInterval(
             id=uuid.uuid4(),
             user_id=uid,
             date=interval_date,
             stage=stage,
-            start_time=ensure_utc(item.start_time),
-            end_time=ensure_utc(item.end_time),
-            duration_minutes=item.duration_minutes,
+            start_time=start_utc,
+            end_time=end_utc,
+            # Always derive from the window; a client's number is not evidence.
+            duration_minutes=int((end_utc - start_utc).total_seconds() // 60),
         )
         records.append(rec)
         affected_dates.add(interval_date)
@@ -1044,13 +1101,18 @@ async def create_sleep_intervals_batch(
         db.add_all(records)
         await db.flush()
 
-        if data.auto_merge_daily_entry:
-            for d in affected_dates:
-                await _rollup_sleep_intervals(db, uid, d, resting_hr=data.resting_heart_rate)
+    # Duplicate-only retries still carry new metadata (e.g. resting heart
+    # rate), so roll up again even when no interval row was added.
+    rolled_up = False
+    if data.auto_merge_daily_entry and (records or data.resting_heart_rate is not None):
+        for d in affected_dates or candidate_dates:
+            await _rollup_sleep_intervals(db, uid, d, resting_hr=data.resting_heart_rate)
+            rolled_up = True
 
+    if records or rolled_up:
         await db.commit()
-        for r in records:
-            await db.refresh(r)
+    for r in records:
+        await db.refresh(r)
     return records
 
 
@@ -1074,6 +1136,24 @@ async def list_sleep_intervals(
     stmt = select(SleepInterval).where(and_(*filters)).order_by(SleepInterval.start_time.asc())
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+def _union_minutes(windows: list[tuple[datetime, datetime]]) -> int:
+    """Minutes covered by at least one window, without double-counting overlaps."""
+    total_seconds = 0.0
+    cur_start: Optional[datetime] = None
+    cur_end: Optional[datetime] = None
+    for start, end in sorted(windows):
+        if cur_end is None:
+            cur_start, cur_end = start, end
+        elif start <= cur_end:
+            cur_end = max(cur_end, end)
+        else:
+            total_seconds += (cur_end - cur_start).total_seconds()
+            cur_start, cur_end = start, end
+    if cur_end is not None and cur_start is not None:
+        total_seconds += (cur_end - cur_start).total_seconds()
+    return int(total_seconds // 60)
 
 
 async def get_sleep_summary(
@@ -1110,7 +1190,12 @@ async def get_sleep_summary(
             in_bed_m += i.duration_minutes
 
     total_sleep_hours = round(asleep_m / 60.0, 2)
-    total_in_bed_hours = round((asleep_m + in_bed_m + awake_m) / 60.0, 2)
+    # Union the windows: Apple Health exports an IN_BED interval that already
+    # contains the stage intervals, so summing would double or triple count.
+    total_in_bed_hours = round(
+        _union_minutes([(ensure_utc(i.start_time), ensure_utc(i.end_time)) for i in intervals]) / 60.0,
+        2,
+    )
     asleep_intervals = [i for i in intervals if i.stage.upper() in {"CORE", "DEEP", "REM", "LIGHT"}]
     earliest_asleep = min((i.start_time for i in asleep_intervals), default=None)
     latest_asleep = max((i.end_time for i in asleep_intervals), default=None)
@@ -1234,13 +1319,16 @@ async def create_workout_session(
     db: AsyncSession, user_id: str, data: WorkoutSessionCreate
 ) -> WorkoutSession:
     uid = _to_uuid(user_id)
+    start_utc = ensure_utc(data.start_time)
+    end_utc = ensure_utc(data.end_time)
     workout = WorkoutSession(
         id=uuid.uuid4(),
         user_id=uid,
         activity_type=data.activity_type.strip(),
-        start_time=data.start_time,
-        end_time=data.end_time,
-        duration_minutes=data.duration_minutes,
+        start_time=start_utc,
+        end_time=end_utc,
+        # Duration follows the measured window, never the client's claim.
+        duration_minutes=int((end_utc - start_utc).total_seconds() // 60),
         calories_burned=data.calories_burned,
         steps=data.steps,
         intensity=(data.intensity or "MODERATE").upper(),
@@ -1248,7 +1336,7 @@ async def create_workout_session(
     )
     db.add(workout)
     await db.flush()
-    await _rollup_workouts(db, uid, data.start_time.date())
+    await _rollup_workouts(db, uid, start_utc.date())
     await db.commit()
     await db.refresh(workout)
     return workout

@@ -1,5 +1,6 @@
 import uuid
 import hashlib
+import json
 from datetime import date, datetime, time, timezone
 from sqlalchemy import select, and_, func, desc
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,7 @@ from app.utils.ingestion_utils import (
     parse_csv_statement as parse_csv_statement_rows,
     verify_hmac_sha256,
 )
+from app.services import telemetry_service
 from app.schemas.ingestion import (
     HealthIngestPayload,
     UsageIngestPayload,
@@ -34,6 +36,7 @@ from app.schemas.ingestion import (
 settings = get_settings()
 
 DEFAULT_CONNECTORS = [
+    DataConnectorType.NATIVE.value,
     DataConnectorType.APPLE_HEALTH.value,
     DataConnectorType.GOOGLE_HEALTH_CONNECT.value,
     DataConnectorType.DEVICE_USAGE.value,
@@ -121,13 +124,27 @@ async def ingest_health_data(
     db: AsyncSession, user_id: str, payload: HealthIngestPayload
 ) -> SyncResultResponse:
     """
-    Ingests normalized sleep, activity, and vital metrics from Apple Health / Google Health Connect.
-    Automatically merges into DailyEntry if requested.
+    Ingests normalized sleep, activity, and vital metrics from a device tracker.
+
+    Every metric is optional, so a payload only touches the fields it actually
+    carries: a pedometer sync must not erase sleep, and a sleep sync must not
+    erase steps. Granular sleep intervals always win over a scalar
+    ``sleep_hours`` because their durations are derived from timestamps.
     """
     uid = _to_uuid(user_id)
     synced_at = datetime.now(timezone.utc)
     bedtime = _parse_bedtime(payload.sleep_bedtime)
     entries_updated = 0
+
+    source_type = payload.source.upper()
+    if source_type not in (
+        DataConnectorType.NATIVE.value,
+        DataConnectorType.APPLE_HEALTH.value,
+        DataConnectorType.GOOGLE_HEALTH_CONNECT.value,
+    ):
+        # MANUAL and unknown sources belong to LifeLens' own tracker. Never
+        # report them as Apple Health.
+        source_type = DataConnectorType.NATIVE.value
 
     if payload.auto_merge_daily_entry:
         stmt = select(DailyEntry).where(
@@ -137,11 +154,14 @@ async def ingest_health_data(
         entry = result.scalar_one_or_none()
 
         if entry:
-            entry.sleep_hours = payload.sleep_hours
-            entry.sleep_quality = payload.sleep_quality
+            if payload.sleep_hours is not None:
+                entry.sleep_hours = payload.sleep_hours
+            if payload.sleep_quality is not None:
+                entry.sleep_quality = payload.sleep_quality
             if bedtime is not None:
                 entry.sleep_bedtime = bedtime
-            entry.steps = payload.steps
+            if payload.steps is not None:
+                entry.steps = payload.steps
             if payload.active_minutes is not None:
                 entry.active_minutes = payload.active_minutes
             if payload.calories_burned is not None:
@@ -153,10 +173,10 @@ async def ingest_health_data(
                 id=uuid.uuid4(),
                 user_id=uid,
                 date=payload.date,
-                sleep_hours=payload.sleep_hours,
-                sleep_quality=payload.sleep_quality,
+                sleep_hours=payload.sleep_hours if payload.sleep_hours is not None else 0.0,
+                sleep_quality=payload.sleep_quality if payload.sleep_quality is not None else 3,
                 sleep_bedtime=bedtime,
-                steps=payload.steps,
+                steps=payload.steps if payload.steps is not None else 0,
                 active_minutes=payload.active_minutes,
                 calories_burned=payload.calories_burned,
                 resting_heart_rate=payload.resting_heart_rate,
@@ -167,8 +187,10 @@ async def ingest_health_data(
             db.add(entry)
         entries_updated = 1
 
-    # Ingest granular sleep intervals if provided
+    # Granular sleep intervals: derive duration from the timestamps, dedupe
+    # retries, then roll up so DailyEntry agrees with the sleep summary.
     stored_intervals = 0
+    dedup_intervals = 0
     if payload.sleep_intervals:
         existing_res = await db.execute(
             select(SleepInterval).where(
@@ -180,56 +202,79 @@ async def ingest_health_data(
             for i in existing_res.scalars().all()
         }
         for interval in payload.sleep_intervals:
-            try:
-                start_dt = datetime.fromisoformat(interval.start_time.replace("Z", "+00:00")) if isinstance(interval.start_time, str) else interval.start_time
-                end_dt = datetime.fromisoformat(interval.end_time.replace("Z", "+00:00")) if isinstance(interval.end_time, str) else interval.end_time
-                key = (ensure_utc(start_dt), ensure_utc(end_dt), interval.stage.upper())
-                if key in existing_keys:
-                    continue
-                dur_mins = max(0, int((end_dt - start_dt).total_seconds() / 60))
-                s_rec = SleepInterval(
+            start_dt = ensure_utc(interval.start_time)
+            end_dt = ensure_utc(interval.end_time)
+            stage = interval.stage.upper()
+            key = (start_dt, end_dt, stage)
+            if key in existing_keys:
+                dedup_intervals += 1
+                continue
+            dur_mins = int((end_dt - start_dt).total_seconds() // 60)
+            if dur_mins <= 0:
+                continue
+            db.add(
+                SleepInterval(
                     id=uuid.uuid4(),
                     user_id=uid,
                     date=payload.date,
-                    stage=interval.stage.upper(),
+                    stage=stage,
                     start_time=start_dt,
                     end_time=end_dt,
                     duration_minutes=dur_mins,
                 )
-                db.add(s_rec)
-                existing_keys.add(key)
-                stored_intervals += 1
-            except Exception:
-                pass
+            )
+            existing_keys.add(key)
+            stored_intervals += 1
+
+        if stored_intervals and payload.auto_merge_daily_entry:
+            await db.flush()
+            await telemetry_service._rollup_sleep_intervals(
+                db, uid, payload.date, resting_hr=payload.resting_heart_rate
+            )
+            entries_updated = 1
 
     records_ingested = entries_updated + stored_intervals
 
-    # Update connector state
-    source_type = payload.source.upper()
-    if source_type not in (DataConnectorType.APPLE_HEALTH.value, DataConnectorType.GOOGLE_HEALTH_CONNECT.value):
-        source_type = DataConnectorType.APPLE_HEALTH.value
-
+    # Update connector state, creating it on first use.
     c_stmt = select(DataConnector).where(
         and_(DataConnector.user_id == uid, DataConnector.connector_type == source_type)
     )
     c_res = await db.execute(c_stmt)
     connector = c_res.scalar_one_or_none()
-    if connector:
-        connector.status = DataConnectorStatus.CONNECTED.value
-        connector.last_sync_at = synced_at
-        connector.total_records_synced += 1
-        connector.error_message = None
+    if not connector:
+        connector = DataConnector(
+            id=uuid.uuid4(),
+            user_id=uid,
+            connector_type=source_type,
+            status=DataConnectorStatus.CONNECTED.value,
+            is_enabled=True,
+            sync_frequency_minutes=360,
+            total_records_synced=0,
+        )
+        db.add(connector)
+    connector.status = DataConnectorStatus.CONNECTED.value
+    connector.last_sync_at = synced_at
+    connector.total_records_synced += records_ingested
+    connector.error_message = None
 
-    # Log sync audit
+    # A zero-record sync is a successful no-op, not a failure.
     log = ConnectorSyncLog(
         id=uuid.uuid4(),
-        connector_id=connector.id if connector else None,
+        connector_id=connector.id,
         user_id=uid,
         connector_type=source_type,
-        status=SyncLogStatus.SUCCESS.value if records_ingested else SyncLogStatus.FAILED.value,
+        status=SyncLogStatus.SUCCESS.value,
         records_ingested=records_ingested,
-        records_deduplicated=0,
-        details_json=f'{{"date":"{payload.date}","sleep_hours":{payload.sleep_hours},"steps":{payload.steps},"resting_heart_rate":{payload.resting_heart_rate}}}',
+        records_deduplicated=dedup_intervals,
+        details_json=json.dumps(
+            {
+                "date": str(payload.date),
+                "sleep_hours": payload.sleep_hours,
+                "steps": payload.steps,
+                "resting_heart_rate": payload.resting_heart_rate,
+                "sleep_intervals": stored_intervals,
+            }
+        ),
     )
     db.add(log)
     await db.commit()
@@ -238,13 +283,14 @@ async def ingest_health_data(
         success=records_ingested > 0,
         connector_type=source_type,
         records_ingested=records_ingested,
-        records_deduplicated=0,
+        records_deduplicated=dedup_intervals,
         daily_entries_updated=entries_updated,
         details={
             "date": str(payload.date),
             "sleep_hours": payload.sleep_hours,
             "steps": payload.steps,
             "resting_heart_rate": payload.resting_heart_rate,
+            "sleep_intervals": stored_intervals,
         },
         synced_at=synced_at,
     )

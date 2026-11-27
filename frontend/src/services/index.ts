@@ -1,4 +1,5 @@
 export * from './api';
+export * from './autoTrackingService';
 export * from './connectorManager';
 export * from './deviceUsageService';
 export * from './healthSyncService';

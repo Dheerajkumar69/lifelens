@@ -1,25 +1,46 @@
 from datetime import date as date_type, datetime
 from typing import Optional, Any
 from uuid import UUID
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class HealthSleepInterval(BaseModel):
     start_time: datetime
     end_time: datetime
-    stage: str = Field("ASLEEP", description="Stage: CORE, DEEP, REM, AWAKE, IN_BED")
+    stage: str = Field("ASLEEP", description="Stage: CORE, LIGHT, DEEP, REM, AWAKE, IN_BED")
+
+    @model_validator(mode="after")
+    def validate_window(self):
+        start = self.start_time
+        end = self.end_time
+        # Compare after normalising offsets so 23:00+05:30 vs 17:30Z is not
+        # mistaken for a reversed window.
+        if start.tzinfo is not None and end.tzinfo is not None:
+            duration = (end - start).total_seconds()
+        else:
+            duration = (end.replace(tzinfo=None) - start.replace(tzinfo=None)).total_seconds()
+        if duration <= 0:
+            raise ValueError("end_time must be after start_time")
+        if duration > 24 * 3600:
+            raise ValueError("sleep interval cannot exceed 24 hours")
+        return self
 
 
 class HealthIngestPayload(BaseModel):
     date: date_type
-    source: str = Field("APPLE_HEALTH", description="APPLE_HEALTH | GOOGLE_HEALTH_CONNECT | MANUAL")
-    sleep_hours: float = Field(..., ge=0.0, le=24.0, description="Total sleep hours (0 - 24)")
-    sleep_quality: int = Field(..., ge=1, le=5, description="Sleep quality rating (1 - 5)")
+    source: str = Field(
+        "APPLE_HEALTH",
+        description="APPLE_HEALTH | GOOGLE_HEALTH_CONNECT | NATIVE | MANUAL",
+    )
+    # Every metric is optional so a step-only pedometer sync cannot zero out
+    # sleep, and a sleep-only sync cannot zero out steps.
+    sleep_hours: Optional[float] = Field(None, ge=0.0, le=24.0, description="Total sleep hours (0 - 24)")
+    sleep_quality: Optional[int] = Field(None, ge=1, le=5, description="Sleep quality rating (1 - 5)")
     sleep_bedtime: Optional[str] = Field(None, description="Bedtime in HH:MM or HH:MM:SS format")
     sleep_intervals: Optional[list[HealthSleepInterval]] = None
-    steps: int = Field(..., ge=0, description="Total step count")
-    active_minutes: Optional[int] = Field(None, ge=0, description="Active workout / exercise minutes")
-    calories_burned: Optional[int] = Field(None, ge=0, description="Active or total calories burned")
+    steps: Optional[int] = Field(None, ge=0, le=200_000, description="Total step count (max 200k/day)")
+    active_minutes: Optional[int] = Field(None, ge=0, le=1440, description="Active workout / exercise minutes")
+    calories_burned: Optional[int] = Field(None, ge=0, le=20_000, description="Active or total calories burned")
     resting_heart_rate: Optional[float] = Field(None, ge=30.0, le=220.0, description="Resting heart rate in bpm")
     auto_merge_daily_entry: bool = Field(True, description="Automatically merge metrics into DailyEntry")
 

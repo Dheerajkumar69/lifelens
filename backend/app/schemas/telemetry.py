@@ -230,8 +230,15 @@ class SleepIntervalCreate(BaseModel):
     @classmethod
     def end_time_after_start(_cls, v, info):
         start = info.data.get("start_time")
-        if start and v < start:
-            raise ValueError("end_time must be after or equal to start_time")
+        if start:
+            end, begin = v, start
+            if (end.tzinfo is None) != (begin.tzinfo is None):
+                end, begin = end.replace(tzinfo=None), begin.replace(tzinfo=None)
+            delta = (end - begin).total_seconds()
+            if delta <= 0:
+                raise ValueError("end_time must be after start_time")
+            if delta > 24 * 3600:
+                raise ValueError("sleep interval cannot exceed 24 hours")
         return v
 
 

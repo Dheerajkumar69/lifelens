@@ -29,7 +29,10 @@ interface NavigationEmitEvent {
 }
 
 interface LegacyTabBarNavigation {
-  emit: (event: { type: string; target: string; canPreventDefault: boolean }) => NavigationEmitEvent;
+  // The real React Navigation emit is generic; this loose shape is enough for
+  // the backward-compatible tab press handling below.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  emit: (...args: any[]) => NavigationEmitEvent;
   navigate: (routeName: string) => void;
 }
 
