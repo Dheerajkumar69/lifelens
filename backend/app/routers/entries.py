@@ -48,7 +48,7 @@ async def upload_csv(
         )
     result = await import_csv(db, user_id, file)
 
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return result
 
 
@@ -73,14 +73,14 @@ async def submit_entry(
         logger.warning(f"Sync feature computation failed for {data.date}: {e}")
 
     # Async: full ML pipeline — runs in Celery worker if broker is available
-    if get_redis_client():
+    if await get_redis_client():
         try:
             from app.tasks.ml_tasks import run_full_pipeline
             run_full_pipeline.apply_async(args=[user_id, str(data.date)], retry=False)
         except Exception as e:
             logger.info(f"Celery task not dispatched: {e}")
 
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return {"entry_id": str(entry.id), "message": "Entry submitted successfully."}
 
 
@@ -124,7 +124,7 @@ async def update_single_entry(
         await compute_and_store_features(db, user_id, entry_date)
     except Exception as e:
         logger.warning(f"Feature recompute after update failed: {e}")
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return _entry_to_response(entry)
 
 
@@ -136,7 +136,7 @@ async def delete_single_entry(
 ):
     """Delete a daily entry by date."""
     await delete_entry(db, user_id, entry_date)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return {"message": "Entry deleted successfully."}
 
 

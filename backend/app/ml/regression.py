@@ -7,7 +7,11 @@ Fixes applied:
   - confidence interval clipped to [0, 100]
 """
 
-from app.ml.base import MODELS_DIR
+from app.ml.base import (
+    MODELS_DIR,
+    ensure_local_model,
+    save_model_artifact,
+)
 
 import joblib
 import numpy as np
@@ -78,9 +82,12 @@ def train_regression_pipeline(df: pd.DataFrame, user_id: str) -> dict:
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     model_path = MODELS_DIR / f"rf_{user_id}.joblib"
     joblib.dump(pipe, model_path)
+    meta = save_model_artifact(model_path, "rf_regressor", user_id)
 
     return {
         'model_path':          str(model_path),
+        'model_version':       meta['model_version'],
+        'trained_at':          meta['trained_at'],
         'rmse_mean':           round(float(np.mean(rmse_scores)), 2),
         'rmse_std':            round(float(np.std(rmse_scores)), 2),
         'n_samples':           len(df_clean),
@@ -94,7 +101,7 @@ def predict_tomorrow(today_features: pd.DataFrame, user_id: str) -> dict:
     FIX: returns empty dict with reason if any required feature is NaN.
     """
     model_path = MODELS_DIR / f"rf_{user_id}.joblib"
-    if not model_path.exists():
+    if not ensure_local_model(model_path, user_id=user_id):
         return {}
 
     # FIX: guard for NaN lag features (insufficient history for some columns)
@@ -145,4 +152,4 @@ def predict_tomorrow(today_features: pd.DataFrame, user_id: str) -> dict:
 
 
 def model_exists(user_id: str) -> bool:
-    return (MODELS_DIR / f"rf_{user_id}.joblib").exists()
+    return ensure_local_model(MODELS_DIR / f"rf_{user_id}.joblib", user_id=user_id)

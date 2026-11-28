@@ -34,7 +34,7 @@ async def create_experiment_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     exp = await experiment_service.create_experiment(db, user_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return exp
 
 
@@ -101,7 +101,7 @@ async def update_experiment_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     exp = await experiment_service.update_experiment(db, user_id, experiment_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return exp
 
 
@@ -116,7 +116,7 @@ async def delete_experiment_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     await experiment_service.delete_experiment(db, user_id, experiment_id)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
 
 
 @router.post(
@@ -132,7 +132,7 @@ async def record_checkin_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     ck = await experiment_service.record_checkin(db, user_id, experiment_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return ck
 
 
@@ -160,7 +160,7 @@ async def evaluate_experiment_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     eval_res = await experiment_service.evaluate_experiment(db, user_id, experiment_id)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return eval_res
 
 
@@ -176,7 +176,7 @@ async def complete_experiment_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     exp = await experiment_service.complete_experiment(db, user_id, experiment_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return exp
 
 
@@ -192,6 +192,6 @@ async def abandon_experiment_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     exp = await experiment_service.abandon_experiment(db, user_id, experiment_id, reason=reason)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return exp
 

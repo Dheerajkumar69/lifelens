@@ -6,7 +6,7 @@ Tokens are SHA-256 hashed before storage so raw tokens are never persisted in Re
 import hashlib
 import time
 
-from app.cache.redis_client import REDIS_AVAILABLE, redis_client
+from app.cache.redis_client import get_redis_client
 
 
 class TokenStore:
@@ -24,12 +24,13 @@ class TokenStore:
     def _redis_key(self, digest: str) -> str:
         return f"{self.prefix}:{digest}"
 
-    def store(self, token: str, user_id: str) -> None:
+    async def store(self, token: str, user_id: str) -> None:
         """Store a token -> user_id mapping with TTL."""
         digest = self._digest(token)
-        if REDIS_AVAILABLE and redis_client:
+        client = await get_redis_client()
+        if client is not None:
             try:
-                redis_client.setex(self._redis_key(digest), self.ttl_seconds, user_id)
+                await client.setex(self._redis_key(digest), self.ttl_seconds, user_id)
                 return
             except Exception:
                 pass
@@ -45,22 +46,23 @@ class TokenStore:
 
         self._mem_tokens[digest] = (user_id, now + self.ttl_seconds)
 
-    def consume(self, token: str) -> str | None:
+    async def consume(self, token: str) -> str | None:
         """Atomically pop a token and return user_id, or None if invalid/expired."""
         if not token:
             return None
         digest = self._digest(token)
-        if REDIS_AVAILABLE and redis_client:
+        client = await get_redis_client()
+        if client is not None:
             try:
                 key = self._redis_key(digest)
-                if hasattr(redis_client, "getdel"):
-                    user_id = redis_client.getdel(key)
+                if hasattr(client, "getdel"):
+                    user_id = await client.getdel(key)
                     if user_id:
                         return user_id
                 else:
-                    user_id = redis_client.get(key)
+                    user_id = await client.get(key)
                     if user_id:
-                        redis_client.delete(key)
+                        await client.delete(key)
                         return user_id
                 return None
             except Exception:

@@ -1,6 +1,7 @@
 import uuid
 import hashlib
 import json
+import logging
 from datetime import date, datetime, time, timezone
 from sqlalchemy import select, and_, func, desc
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +36,7 @@ from app.schemas.ingestion import (
 )
 
 settings = get_settings()
+logger = logging.getLogger("lifelens.ingestion")
 
 DEFAULT_CONNECTORS = [
     DataConnectorType.NATIVE.value,
@@ -794,13 +796,21 @@ async def process_financial_webhook(
     payload: WebhookPayload,
     raw_body: bytes,
     signature_header: str | None,
+    client_ip: str = "unknown",
 ) -> SyncResultResponse:
     """
     Validates webhook signature and ingests institutional transactions from Plaid or Finvu AA.
     """
     if not verify_webhook_signature(raw_body, signature_header):
+        reason = "missing_signature" if not signature_header else "invalid_signature"
+        logger.warning(
+            "Webhook signature rejected (reason=%s, ip=%s, user_id=%s)",
+            reason,
+            client_ip,
+            user_id,
+        )
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid or missing webhook signature."
         )
 

@@ -169,3 +169,44 @@ def render_verification_email(
         f"{security_note}\n"
     )
     return subject, html_body, text_body
+
+
+def render_account_lockout_email(
+    reset_url: str,
+    recipient_name: str | None = None,
+    lockout_minutes: int = 15,
+) -> tuple[str, str, str]:
+    """Return (subject, html_body, text_body) for a security lockout alert email."""
+    greeting = f"Hi {recipient_name}," if recipient_name else "Hi there,"
+    subject = "Security Alert: Your LifeLens AI account was temporarily locked"
+    intro = (
+        f"We detected multiple failed login attempts on your LifeLens AI account. "
+        f"For your protection, sign-in has been temporarily locked for {lockout_minutes} minutes."
+    )
+    expiry_note = (
+        f"Your account will automatically unlock after {lockout_minutes} minutes, "
+        "or you can reset your password right away using the button below."
+    )
+    security_note = (
+        "If this wasn't you, we strongly recommend resetting your password immediately "
+        "and reviewing your account security."
+    )
+
+    html_body = _render_base_layout(
+        preheader=f"Security alert: LifeLens AI sign-in locked for {lockout_minutes} minutes.",
+        heading="Account temporarily locked",
+        greeting=greeting,
+        intro=intro,
+        cta_label="Reset Password",
+        cta_url=reset_url,
+        expiry_note=expiry_note,
+        security_note=security_note,
+    )
+    text_body = (
+        f"{greeting}\n\n"
+        f"{intro}\n\n"
+        f"Reset password link: {reset_url}\n\n"
+        f"{expiry_note}\n"
+        f"{security_note}\n"
+    )
+    return subject, html_body, text_body

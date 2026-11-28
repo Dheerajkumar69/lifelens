@@ -10,6 +10,13 @@
 
 import { Platform } from 'react-native';
 import * as Speech from 'expo-speech';
+import {
+  evaluateVoiceRecordingCapability,
+  getPreferredWebAudioMimeType,
+  type VoiceRecordingCapability,
+} from '@/src/services/voiceCapability';
+
+export { getPreferredWebAudioMimeType, type VoiceRecordingCapability };
 
 // Lazy-resolve expo-av ONLY on native so Web never loads deprecated expo-av
 // and Expo Go builds without ExponentAV never throw at startup.
@@ -60,6 +67,24 @@ class VoiceService {
   private webAnalyser: AnalyserNode | null = null;
   private webMediaStream: MediaStream | null = null;
   private webPlaybackAudio: HTMLAudioElement | null = null;
+  private webSelectedMime: { mimeType: string; extension: string } = {
+    mimeType: 'audio/webm',
+    extension: 'webm',
+  };
+
+  public getRecordingCapability(
+    overrides?: {
+      platform?: string;
+      isExpoGo?: boolean;
+      hasWebMediaRecorder?: boolean;
+      hasNativeAudio?: boolean;
+    }
+  ): VoiceRecordingCapability {
+    return evaluateVoiceRecordingCapability({
+      ...overrides,
+      hasNativeAudio: overrides?.hasNativeAudio ?? Boolean(getExpoAudio()),
+    });
+  }
 
   public setListeners(listeners: VoiceServiceListeners) {
     this.listeners = listeners;
@@ -142,7 +167,7 @@ class VoiceService {
     const expoAudio = getExpoAudio();
     if (!expoAudio) {
       this.listeners.onError?.(
-        'Voice recording on mobile requires a development build (expo-audio). Please use text input in Expo Go.'
+        'Voice recording on mobile requires an EAS development build (expo-av). Please use Text Chat in Expo Go.'
       );
       this.setState('ERROR');
       return false;
@@ -213,7 +238,15 @@ class VoiceService {
         }, 100);
       }
 
-      const recorder = new MediaRecorder(stream);
+      this.webSelectedMime = getPreferredWebAudioMimeType();
+      const recorderOptions =
+        typeof MediaRecorder.isTypeSupported === 'function' &&
+        MediaRecorder.isTypeSupported(this.webSelectedMime.mimeType)
+          ? { mimeType: this.webSelectedMime.mimeType }
+          : undefined;
+      const recorder = recorderOptions
+        ? new MediaRecorder(stream, recorderOptions)
+        : new MediaRecorder(stream);
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) {
           this.webAudioChunks.push(e.data);
@@ -331,15 +364,16 @@ class VoiceService {
       return null;
     }
 
-    const blob = new Blob(this.webAudioChunks, { type: 'audio/webm' });
+    const { mimeType, extension } = this.webSelectedMime;
+    const blob = new Blob(this.webAudioChunks, { type: mimeType });
     const uri = typeof URL !== 'undefined' ? URL.createObjectURL(blob) : 'blob:voice-record';
 
     return {
       uri,
       blob,
       durationMs,
-      filename: `voice_${Date.now()}.webm`,
-      mimeType: 'audio/webm',
+      filename: `voice_${Date.now()}.${extension}`,
+      mimeType,
     };
   }
 

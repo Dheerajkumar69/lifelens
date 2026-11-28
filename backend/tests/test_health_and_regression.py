@@ -69,6 +69,7 @@ class TestHealthAndSecurity:
         data = response.json()
         assert data["status"] == "healthy"
         assert "database" in data
+        assert "pool" in data
         assert "version" in data
 
     async def test_token_version_invalidation(self, db: AsyncSession, test_user: User):
@@ -81,7 +82,7 @@ class TestHealthAndSecurity:
         test_user.token_version = 1
         await db.commit()
         await db.refresh(test_user)
-        invalidate_user_cache(str(test_user.id))
+        await invalidate_user_cache(str(test_user.id))
 
         # Old token v0 must now fail
         with pytest.raises(Exception):

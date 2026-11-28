@@ -34,6 +34,13 @@ import {
 } from '@/src/services/healthConnectBridge';
 import { syncDeviceUsage } from '@/src/services/deviceUsageService';
 import { uploadAndIngestStatement } from '@/src/services/statementParserService';
+import {
+  SMS_PERMISSION_RATIONALE,
+  checkSmsPermissionStatus,
+  requestSmsRuntimePermission,
+  getSmsDenialExplanation,
+  type SmsPermissionStatus,
+} from '@/src/services/smsPermissionService';
 import { ingestionApi, syncOfflineMutations } from '@/src/services/api';
 import { CONFIG } from '@/src/config';
 import type { DataConnector, DataConnectorType } from '@/src/types/api.types';
@@ -94,11 +101,19 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
   const [hcDays, setHcDays] = useState<1 | 7 | 30>(7);
   const [hcGoogleFitOnly, setHcGoogleFitOnly] = useState(true);
   const [hcSyncing, setHcSyncing] = useState(false);
+  const [smsRationaleVisible, setSmsRationaleVisible] = useState(false);
+  const [smsPermissionStatus, setSmsPermissionStatus] = useState<SmsPermissionStatus>('denied');
+  const [smsNotice, setSmsNotice] = useState<string | null>(null);
   const [recentLogs, setRecentLogs] = useState<string[]>([]);
 
   useEffect(() => {
     if (visible) {
       loadConnectors();
+      if (Platform.OS === 'android') {
+        checkSmsPermissionStatus()
+          .then((status) => setSmsPermissionStatus(status))
+          .catch(() => {});
+      }
     }
   }, [visible]);
 
@@ -117,12 +132,63 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
   };
 
   const handleToggle = async (type: string, isEnabled: boolean) => {
+    if (type === 'SMS_PARSER' && isEnabled) {
+      if (Platform.OS !== 'android') {
+        setSmsNotice(getSmsDenialExplanation('unavailable'));
+        Alert.alert('Android Only', getSmsDenialExplanation('unavailable'));
+        return;
+      }
+      const status = await checkSmsPermissionStatus();
+      setSmsPermissionStatus(status);
+      if (status !== 'granted') {
+        setSmsRationaleVisible(true);
+        return;
+      }
+    }
     try {
       const updated = await toggleConnector(type as DataConnectorType, isEnabled);
       setConnectors((prev) => prev.map((c) => (c.connector_type === type ? updated : c)));
+      if (type === 'SMS_PARSER' && !isEnabled) {
+        setSmsNotice(null);
+      }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to update connector status';
       Alert.alert('Error', msg);
+    }
+  };
+
+  const handleConfirmSmsRationale = async () => {
+    setSmsRationaleVisible(false);
+    const result = await requestSmsRuntimePermission();
+    setSmsPermissionStatus(result.status);
+    if (result.granted) {
+      setSmsNotice(null);
+      try {
+        const updated = await toggleConnector('SMS_PARSER', true);
+        setConnectors((prev) => prev.map((c) => (c.connector_type === 'SMS_PARSER' ? updated : c)));
+        Alert.alert('SMS Access Granted', result.message);
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : 'Failed to enable SMS connector';
+        Alert.alert('Error', msg);
+      }
+      return;
+    }
+
+    // Permission denied or blocked: ensure SMS connector stays disabled with explanation
+    setSmsNotice(result.message);
+    try {
+      const updated = await toggleConnector('SMS_PARSER', false);
+      setConnectors((prev) => prev.map((c) => (c.connector_type === 'SMS_PARSER' ? updated : c)));
+    } catch {
+      // Ignore if offline; local state still explains denial
+    }
+    if (result.status === 'blocked') {
+      Alert.alert('SMS Permission Blocked', result.message, [
+        { text: 'Use CSV Instead', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => Linking.openSettings().catch(() => {}) },
+      ]);
+    } else {
+      Alert.alert('SMS Permission Declined', result.message);
     }
   };
 
@@ -510,9 +576,38 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
                 iconColor={colors.darkButton}
                 badgeText="On-Device"
                 connector={getConnector('SMS_PARSER')}
-                isEnabled={isEnabled('SMS_PARSER')}
+                isEnabled={
+                  isEnabled('SMS_PARSER') &&
+                  (Platform.OS !== 'android' || smsPermissionStatus === 'granted')
+                }
                 onToggle={(val) => handleToggle('SMS_PARSER', val)}
+                onPressSync={
+                  Platform.OS === 'android' && smsPermissionStatus !== 'granted'
+                    ? () => setSmsRationaleVisible(true)
+                    : undefined
+                }
               />
+              {smsNotice ? (
+                <View
+                  style={{
+                    backgroundColor: '#FEF2F2',
+                    borderWidth: 1,
+                    borderColor: '#FECACA',
+                    borderRadius: radius.md,
+                    padding: 10,
+                    marginTop: -6,
+                    marginBottom: 12,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Ionicons name="warning-outline" size={16} color="#B91C1C" />
+                  <Text style={{ flex: 1, fontSize: 12, color: '#991B1B', lineHeight: 16 }}>
+                    {smsNotice}
+                  </Text>
+                </View>
+              ) : null}
 
               {/* 4. Bank Statement & Institutional Sync */}
               <ConnectorCard
@@ -961,6 +1056,71 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
                   ) : (
                     <Text style={styles.importBtnText}>⚡ Send Test Ping</Text>
                   )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Android READ_SMS Privacy-First Permission Rationale Modal */}
+        <Modal
+          visible={smsRationaleVisible}
+          animationType="fade"
+          transparent
+          onRequestClose={() => setSmsRationaleVisible(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.statementModalCard}>
+              <View style={styles.modalHeaderRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="shield-checkmark" size={18} color="#2D5016" />
+                  <Text style={styles.modalTitle}>{SMS_PERMISSION_RATIONALE.title}</Text>
+                </View>
+                <IconButton
+                  icon="close"
+                  size={18}
+                  onPress={() => setSmsRationaleVisible(false)}
+                  accessibilityLabel="Close SMS permission rationale"
+                />
+              </View>
+              <Text style={styles.modalSubtitle}>{SMS_PERMISSION_RATIONALE.summary}</Text>
+
+              <View
+                style={{
+                  backgroundColor: colors.secondary,
+                  padding: 12,
+                  borderRadius: radius.md,
+                  marginBottom: 14,
+                  gap: 8,
+                }}
+              >
+                {SMS_PERMISSION_RATIONALE.privacyBullets.map((bullet, idx) => (
+                  <View key={idx} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={14}
+                      color="#2D5016"
+                      style={{ marginTop: 2 }}
+                    />
+                    <Text style={{ flex: 1, fontSize: 12, color: colors.primaryText, lineHeight: 16 }}>
+                      {bullet}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              <View style={styles.modalActionRow}>
+                <TouchableOpacity
+                  style={styles.sampleBtn}
+                  onPress={() => {
+                    setSmsRationaleVisible(false);
+                    setSmsNotice(getSmsDenialExplanation('denied'));
+                  }}
+                >
+                  <Text style={styles.sampleBtnText}>Not Now</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.importBtn} onPress={handleConfirmSmsRationale}>
+                  <Text style={styles.importBtnText}>Allow SMS Access</Text>
                 </TouchableOpacity>
               </View>
             </View>

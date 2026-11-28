@@ -89,14 +89,14 @@ class TestRateLimiting:
         client_ip = "192.0.2.99"
         path = "/api/auth/login"
 
-        # Simulate 60 calls to exhaust the per-minute limit on auth endpoints
-        for _ in range(60):
-            allowed = _check_rate_limit(client_ip, path)
+        # Simulate 10 calls to exhaust the per-minute limit on auth endpoints
+        for _ in range(10):
+            allowed = await _check_rate_limit(client_ip, path)
             assert allowed is True
 
-        # 61st call must be denied
-        allowed_61 = _check_rate_limit(client_ip, path)
-        assert allowed_61 is False
+        # 11th call must be denied
+        allowed_11 = await _check_rate_limit(client_ip, path)
+        assert allowed_11 is False
 
 
 class TestSessionRevocation:

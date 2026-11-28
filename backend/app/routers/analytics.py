@@ -40,7 +40,7 @@ async def get_dashboard(
     Checks Redis cache first (TTL: 1 hour).
     """
     cache_key = f"dashboard:{user_id}"
-    cached = get_cached(cache_key)
+    cached = await get_cached(cache_key)
     if cached:
         return DashboardResponse(**cached)
 
@@ -210,7 +210,7 @@ async def get_dashboard(
     )
 
     # Cache for 1 hour
-    set_cached(cache_key, response.model_dump(), ttl=3600)
+    await set_cached(cache_key, response.model_dump(), ttl=3600)
     return response
 
 
@@ -222,7 +222,7 @@ async def get_life_score_history(
 ):
     """Get life score history for the last N days."""
     cache_key = f"life_score_history:{user_id}:{days}"
-    cached = get_cached(cache_key)
+    cached = await get_cached(cache_key)
     if cached:
         return cached
 
@@ -254,7 +254,7 @@ async def get_life_score_history(
         for f in features
     ]
 
-    set_cached(cache_key, [h.model_dump() for h in history], ttl=3600)
+    await set_cached(cache_key, [h.model_dump() for h in history], ttl=3600)
     return history
 
 
@@ -305,7 +305,7 @@ async def get_prediction(
 ):
     """Get tomorrow's productivity prediction."""
     cache_key = f"prediction:{user_id}"
-    cached = get_cached(cache_key)
+    cached = await get_cached(cache_key)
     if cached:
         return PredictionResponse(**cached)
 
@@ -381,7 +381,7 @@ async def get_prediction(
         improvement_tip=improvement_tip,
     )
 
-    set_cached(cache_key, response.model_dump(), ttl=21600)
+    await set_cached(cache_key, response.model_dump(), ttl=21600)
     return response
 
 
@@ -392,7 +392,7 @@ async def get_clusters(
 ):
     """Get cluster breakdown for the user's data."""
     cache_key = f"clusters:{user_id}"
-    cached = get_cached(cache_key)
+    cached = await get_cached(cache_key)
     if cached:
         return ClusterBreakdownResponse(**cached)
 
@@ -443,7 +443,7 @@ async def get_clusters(
         radar_data.append({"cluster": name, **avg_feats})
 
     response = ClusterBreakdownResponse(clusters=clusters, radar_data=radar_data)
-    set_cached(cache_key, response.model_dump(), ttl=43200)
+    await set_cached(cache_key, response.model_dump(), ttl=43200)
     return response
 
 
@@ -492,7 +492,7 @@ async def get_correlations(
 ):
     """Get significant correlations in user's data (requires 30+ days)."""
     cache_key = f"correlations:{user_id}"
-    cached = get_cached(cache_key)
+    cached = await get_cached(cache_key)
     if cached:
         return cached
 
@@ -539,7 +539,7 @@ async def get_correlations(
         for f in findings
     ]
 
-    set_cached(cache_key, [r.model_dump() for r in response], ttl=43200)
+    await set_cached(cache_key, [r.model_dump() for r in response], ttl=43200)
     return response
 
 

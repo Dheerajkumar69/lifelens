@@ -23,9 +23,10 @@ from sqlalchemy.pool import StaticPool
 from app.config import get_settings
 get_settings.cache_clear()
 
-from app.main import app
+from app.main import app, _ip_rate_limits
 from app.database import Base, get_db
 from app.models.user import User
+from app.utils.login_lockout import login_lockout
 from app.utils.security import hash_password, create_access_token
 
 
@@ -64,10 +65,14 @@ async def client(db: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         request.state.db = db
         yield db
 
+    _ip_rate_limits.clear()
+    login_lockout.clear_memory()
     app.dependency_overrides[get_db] = _override_db
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
+    _ip_rate_limits.clear()
+    login_lockout.clear_memory()
 
 
 TEST_PASSWORD_HASH = hash_password("TestPass1!")

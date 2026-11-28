@@ -15,6 +15,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { nativeScreenTracker } from '@/src/services/nativeScreenTracker';
 import { syncOfflineMutations } from '@/src/services/api';
+import {
+  registerBackgroundSyncTask,
+  unregisterBackgroundSyncTask,
+} from '@/src/services/backgroundSyncTask';
 
 const ENABLED_KEY = '@lifelens_auto_tracking_enabled';
 const STARTED_AT_KEY = '@lifelens_auto_tracking_started_at';
@@ -104,6 +108,7 @@ export async function startAutoTracking(): Promise<AutoTrackingStatus> {
     [STARTED_AT_KEY, startedAt],
   ]);
   startRuntime();
+  await registerBackgroundSyncTask().catch(() => false);
   await flushQueuedChanges();
   return getAutoTrackingStatus();
 }
@@ -111,6 +116,7 @@ export async function startAutoTracking(): Promise<AutoTrackingStatus> {
 export async function stopAutoTracking(): Promise<AutoTrackingStatus> {
   await AsyncStorage.setItem(ENABLED_KEY, 'false');
   stopRuntime();
+  await unregisterBackgroundSyncTask().catch(() => {});
   return getAutoTrackingStatus();
 }
 
@@ -120,6 +126,9 @@ export async function stopAutoTracking(): Promise<AutoTrackingStatus> {
  */
 export async function restoreAutoTracking(): Promise<boolean> {
   const status = await getAutoTrackingStatus();
-  if (status.enabled) startRuntime();
+  if (status.enabled) {
+    startRuntime();
+    await registerBackgroundSyncTask().catch(() => false);
+  }
   return status.enabled;
 }

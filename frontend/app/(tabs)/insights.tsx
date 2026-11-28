@@ -17,13 +17,15 @@ import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import { CONFIG } from '@/src/config';
-import { getDashboardData, experimentsApi } from '@/src/services/api';
+import { authApi, getDashboardData, experimentsApi } from '@/src/services/api';
 import type { DashboardData } from '@/src/features/dashboard/dashboard.types';
 import type { ExperimentCreate, ActiveExperimentProgress } from '@/src/types/api.types';
+import { router } from 'expo-router';
 
 import LifeScoreHero from '@/src/components/dashboard/LifeScoreHero';
 import InsightCard from '@/src/components/dashboard/InsightCard';
 import InsightsList from '@/src/components/dashboard/InsightsList';
+import { EmptyState } from '@/src/components/ui/EmptyState';
 import {
   ExperimentModal,
   ActiveExperimentCard,
@@ -183,29 +185,17 @@ export default function InsightsScreen() {
                   </View>
                 ))
               ) : (
-                <Pressable
-                  style={styles.startExperimentBanner}
-                  onPress={() => setShowHubModal(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Launch your first lifestyle trial"
-                >
-                  <View style={styles.bannerIconWrap}>
-                    <Ionicons name="flask" size={20} color="#1D4ED8" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.bannerTitle}>Launch an N-of-1 Clinical Trial</Text>
-                    <Text style={styles.bannerSub}>
-                      Browse scientifically vetted protocols (e.g. 10 PM Screen Curfew, Cold Shower)
-                      to test what truly moves your Life Score.
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                </Pressable>
+                <EmptyState
+                  variant="experiments"
+                  compact
+                  primaryActionLabel="Browse Experiment Hub"
+                  onPrimaryAction={() => setShowHubModal(true)}
+                />
               )}
             </View>
 
             {/* Featured Daily Insight */}
-            {data.insight && (
+            {data.insight ? (
               <View style={styles.section}>
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>Today's Focus</Text>
@@ -226,17 +216,30 @@ export default function InsightsScreen() {
                   }}
                 />
               </View>
-            )}
+            ) : null}
 
-            {/* Actionable Takeaways */}
-            {data.insights && data.insights.length > 0 && (
+            {/* Actionable Takeaways or Illustrated Empty State */}
+            {data.insights && data.insights.length > 0 ? (
               <View style={styles.section}>
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>Recommendations</Text>
                 </View>
                 <InsightsList insights={data.insights} />
               </View>
-            )}
+            ) : !data.insight ? (
+              <View style={styles.section}>
+                <EmptyState
+                  variant="insights"
+                  primaryActionLabel="Log Today's Entry"
+                  onPrimaryAction={() => router.push('/(tabs)/new-entry')}
+                  secondaryActionLabel="Load 35-Day Demo Data"
+                  onSecondaryAction={async () => {
+                    await authApi.loadDemoData(false);
+                    fetchInsights();
+                  }}
+                />
+              </View>
+            ) : null}
           </>
         )}
       </ScrollView>

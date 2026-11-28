@@ -15,6 +15,7 @@ import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import { experimentsApi } from '@/src/services/api';
+import { EmptyState } from '@/src/components/ui/EmptyState';
 import {
   extractTemplateCategories,
   filterExperimentTemplates,
@@ -268,22 +269,17 @@ export function ExperimentHubModal({
                   </ScrollView>
 
                   {filteredTemplates.length === 0 ? (
-                    <View style={styles.emptyState}>
-                      <Ionicons name="search-outline" size={34} color={colors.textMuted} />
-                      <Text style={styles.emptyTitle}>No Matching Templates</Text>
-                      <Text style={styles.emptySub}>
-                        Try clearing your search or selecting another category.
-                      </Text>
-                      <Pressable
-                        style={styles.createActionBtn}
-                        onPress={() => {
-                          setSearchQuery('');
-                          setSelectedCategory('All');
-                        }}
-                      >
-                        <Text style={styles.createActionText}>Reset Filters</Text>
-                      </Pressable>
-                    </View>
+                    <EmptyState
+                      variant="experiments"
+                      compact
+                      title="No Matching Templates"
+                      description="Try clearing your search or selecting another category."
+                      primaryActionLabel="Reset Filters"
+                      onPrimaryAction={() => {
+                        setSearchQuery('');
+                        setSelectedCategory('All');
+                      }}
+                    />
                   ) : (
                     filteredTemplates.map((tpl) => {
                       const difficulty = tpl.difficulty || 'Moderate';

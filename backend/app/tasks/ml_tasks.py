@@ -164,16 +164,25 @@ async def _async_full_pipeline(user_id: str, entry_date_str: str):
 
         feat_obj.computed_at = datetime.now(timezone.utc)
 
+        from app.models.user import User
+        user_goals_res = await db.execute(
+            select(User.sleep_target_hours, User.step_goal, User.monthly_budget).where(User.id == uid)
+        )
+        user_goals_row = user_goals_res.first()
+        sleep_target_hours = float(user_goals_row[0]) if user_goals_row and user_goals_row[0] else 8.0
+        step_goal = int(user_goals_row[1]) if user_goals_row and user_goals_row[1] else 8000
+        monthly_budget = float(user_goals_row[2]) if user_goals_row and user_goals_row[2] else 35000.0
+
         # ── Build insight engine input dict ──────────────────────────────
         insight_data = {
             'sleep_hours':           float(row.get('sleep_hours', 0)),
             'sleep_score':           float(row.get('sleep_score', 0)),
-            'sleep_7d_avg':          float(row.get('sleep_7d_avg', 8)),
+            'sleep_7d_avg':          float(row.get('sleep_7d_avg', sleep_target_hours)),
             'sleep_7d_std':          float(row.get('sleep_7d_std', 0)),
             'screen_time_hours':     float(row.get('screen_time_hours', 0)),
             'social_media_hours':    row.get('social_media_hours'),
             'steps':                 int(row.get('steps', 0)),
-            'steps_7d_avg':          float(row.get('steps_7d_avg', 8000)),
+            'steps_7d_avg':          float(row.get('steps_7d_avg', step_goal)),
             'deep_work_hours':       float(row.get('deep_work_hours', 0)),
             'productivity_score':    float(row.get('productivity_score', 0)),
             'productivity_7d_avg':   float(row.get('productivity_7d_avg', 50)),
@@ -189,18 +198,22 @@ async def _async_full_pipeline(user_id: str, entry_date_str: str):
             'anomaly_score':         feat_obj.anomaly_score or 0,
             'primary_anomaly_feature': feat_obj.primary_anomaly_feature,
             'days_tracked':          len(df),
+            'sleep_target_hours':    sleep_target_hours,
+            'step_goal':             step_goal,
+            'monthly_budget':        monthly_budget,
         }
 
         # ── Run Insight Engine ────────────────────────────────────────────
         insight_results = run_insight_engine(insight_data)
 
         # Persist insights (delete today's first to avoid dupes)
-        del_stmt = select(Insight).where(
-            and_(Insight.user_id == uid, Insight.date == entry_date)
+        from sqlalchemy import delete as sa_delete
+        await db.execute(
+            sa_delete(Insight).where(
+                and_(Insight.user_id == uid, Insight.date == entry_date)
+            )
         )
-        del_res = await db.execute(del_stmt)
-        for old in del_res.scalars().all():
-            await db.delete(old)
+        await db.flush()
 
         # Persist ARIMA trend forecast results to MLModelMetadata
         if has_enough:
@@ -213,6 +226,7 @@ async def _async_full_pipeline(user_id: str, entry_date_str: str):
                 import logging
                 logging.getLogger(__name__).warning(f'ARIMA forecast failed: {e}')
 
+        seen_insight_keys: set[tuple[InsightTypeEnum, str]] = set()
         for ins in insight_results:
             # FIX: map all InsightTypes to correct InsightTypeEnum values
             insight_type_map = {
@@ -231,10 +245,15 @@ async def _async_full_pipeline(user_id: str, entry_date_str: str):
                 Severity.WARNING:  SeverityEnum.WARNING,
                 Severity.CRITICAL: SeverityEnum.CRITICAL,
             }
+            mapped_type = insight_type_map.get(ins.insight_type, InsightTypeEnum.TREND)
+            dedup_key = (mapped_type, ins.title)
+            if dedup_key in seen_insight_keys:
+                continue
+            seen_insight_keys.add(dedup_key)
             new_insight = Insight(
                 user_id      = uid,
                 date         = entry_date,
-                insight_type = insight_type_map.get(ins.insight_type, InsightTypeEnum.TREND),
+                insight_type = mapped_type,
                 severity     = severity_map[ins.severity],
                 title        = ins.title,
                 message      = ins.message,
@@ -245,7 +264,7 @@ async def _async_full_pipeline(user_id: str, entry_date_str: str):
         await db.commit()
 
     # Invalidate Redis cache
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
 
 
 # ---------------------------------------------------------------------------

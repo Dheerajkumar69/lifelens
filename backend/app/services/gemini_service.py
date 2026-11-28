@@ -16,12 +16,21 @@ Capabilities:
 from __future__ import annotations
 import json
 import logging
+import re
 from typing import Dict, Any, List, Optional, AsyncGenerator
 import httpx
 
 from app.config import get_settings
 
 logger = logging.getLogger("lifelens.ai.gemini")
+
+_KEY_QUERY_RE = re.compile(r"([?&])key=[^&\s\"']+")
+
+
+def _strip_api_key_from_text(text: str) -> str:
+    """Strip ?key=... / &key=... query parameters before logging."""
+    cleaned = _KEY_QUERY_RE.sub(r"\1key=[REDACTED]", str(text))
+    return cleaned
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -175,11 +184,12 @@ class GeminiService:
         timeout = httpx.Timeout(REQUEST_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
 
         for model in models_to_try:
-            url = f"{GEMINI_BASE_URL}/models/{model}:generateContent?key={api_key}"
+            url = f"{GEMINI_BASE_URL}/models/{model}:generateContent"
             try:
                 async with httpx.AsyncClient(timeout=timeout) as client:
                     response = await client.post(
                         url,
+                        params={"key": api_key},
                         json=payload,
                         headers={"Content-Type": "application/json"},
                     )
@@ -212,7 +222,7 @@ class GeminiService:
                         continue
                     else:
                         logger.warning(
-                            f"Gemini API returned HTTP {response.status_code}: {response.text[:200]}"
+                            f"Gemini API returned HTTP {response.status_code}: {_strip_api_key_from_text(response.text[:200])}"
                         )
                         return None
 
@@ -220,10 +230,10 @@ class GeminiService:
                 logger.warning(f"Gemini API request timed out for {model}. Attempting fallback.")
                 continue
             except httpx.RequestError as exc:
-                logger.warning(f"Gemini HTTP connection error for {model}: {exc}.")
+                logger.warning(f"Gemini HTTP connection error for {model}: {_strip_api_key_from_text(str(exc))}.")
                 continue
             except Exception as exc:
-                logger.exception(f"Unexpected error calling Gemini API: {exc}")
+                logger.exception(f"Unexpected error calling Gemini API: {_strip_api_key_from_text(str(exc))}")
                 return None
 
         return None
@@ -244,13 +254,19 @@ class GeminiService:
             return
 
         model = self.model_name
-        url = f"{GEMINI_BASE_URL}/models/{model}:streamGenerateContent?key={api_key}&alt=sse"
+        url = f"{GEMINI_BASE_URL}/models/{model}:streamGenerateContent"
         payload = self._build_payload(system_prompt, user_query, telemetry_context, conversation_history)
         timeout = httpx.Timeout(REQUEST_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
 
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
-                async with client.stream("POST", url, json=payload, headers={"Content-Type": "application/json"}) as resp:
+                async with client.stream(
+                    "POST",
+                    url,
+                    params={"key": api_key, "alt": "sse"},
+                    json=payload,
+                    headers={"Content-Type": "application/json"},
+                ) as resp:
                     if resp.status_code != 200:
                         logger.warning(f"Gemini streaming failed with HTTP {resp.status_code}")
                         return
@@ -271,7 +287,7 @@ class GeminiService:
                                 except json.JSONDecodeError:
                                     continue
         except Exception as e:
-            logger.warning(f"Gemini streaming error: {e}")
+            logger.warning(f"Gemini streaming error: {_strip_api_key_from_text(str(e))}")
             return
 
 

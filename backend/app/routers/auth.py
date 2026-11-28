@@ -8,7 +8,7 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.cache.redis_client import REDIS_AVAILABLE, invalidate_user_cache, redis_client
+from app.cache.redis_client import get_redis_client, invalidate_user_cache
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User
@@ -34,6 +34,7 @@ from app.services.auth_service import (
 )
 from app.services.email_service import EmailDeliveryError, send_password_reset_email
 from app.utils.db_route import CommitRoute
+from app.utils.password_policy import validate_password_policy
 from app.utils.security import get_current_user, hash_password
 from app.utils.token_store import TokenStore
 
@@ -143,7 +144,7 @@ async def logout(
 ):
     """Revoke the active refresh token (if provided) and clear the HttpOnly cookie."""
     token = (body.refresh_token if body else None) or request.cookies.get(settings.REFRESH_COOKIE_NAME)
-    revoke_refresh_token(token)
+    await revoke_refresh_token(token)
     _clear_refresh_cookie(response)
     return {"message": "Logged out successfully."}
 
@@ -165,6 +166,27 @@ async def update_settings(
 ):
     """Update the authenticated user's onboarding, budget, currency, and profile settings."""
     return await update_user_settings(db, user_id, body)
+
+
+@router.post("/demo-data", status_code=status.HTTP_200_OK)
+async def load_demo_data(
+    reset: bool = False,
+    user_id: str = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Load 35 days of realistic sample data for first-time exploration."""
+    from app.services.demo_data_service import seed_demo_data_for_user
+    return await seed_demo_data_for_user(db, user_id, days=35, reset=reset)
+
+
+@router.delete("/demo-data", status_code=status.HTTP_200_OK)
+async def delete_demo_data(
+    user_id: str = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Clear sample/demo entries and insights for the authenticated user."""
+    from app.services.demo_data_service import clear_demo_data_for_user
+    return await clear_demo_data_for_user(db, user_id)
 
 
 @router.patch("/password", status_code=status.HTTP_200_OK)
@@ -214,7 +236,7 @@ async def forgot_password(
         return {"message": "If that email exists, a reset link has been sent."}
 
     token = secrets.token_urlsafe(32)
-    reset_token_store.store(token, str(user.id))
+    await reset_token_store.store(token, str(user.id))
 
     try:
         await send_password_reset_email(user.email, token, user.full_name)
@@ -241,17 +263,19 @@ async def reset_password(
     P6: Consumes the token from Redis (one-time use, 15-min expiry).
     P7: Also bumps token_version to invalidate all existing sessions.
     """
-    user_id = reset_token_store.consume(body.token)
+    user_id = await reset_token_store.consume(body.token)
     if not user_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired reset token. Please request a new one.",
         )
 
-    if len(body.new_password) < 8:
+    try:
+        validate_password_policy(body.new_password)
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Password must be at least 8 characters.",
+            detail=str(exc),
         )
 
     stmt = select(User).where(User.id == uuid.UUID(user_id))
@@ -265,12 +289,13 @@ async def reset_password(
     user.token_version = (user.token_version or 0) + 1
     await db.commit()
     await db.refresh(user)
-    if REDIS_AVAILABLE and redis_client:
+    client = await get_redis_client()
+    if client is not None:
         try:
-            redis_client.delete(f"user_sess:{user_id}")
+            await client.delete(f"user_sess:{user_id}")
         except Exception:
             pass
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return {"message": "Password reset successfully. You can now log in."}
 
 

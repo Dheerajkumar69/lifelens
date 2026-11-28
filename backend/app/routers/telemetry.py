@@ -55,7 +55,7 @@ async def create_transaction_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     tx = await telemetry_service.create_transaction(db, user_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return tx
 
 
@@ -71,7 +71,7 @@ async def create_transactions_batch_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     items = await telemetry_service.create_transactions_batch(db, user_id, data.transactions)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return items
 
 
@@ -125,7 +125,7 @@ async def delete_transaction_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Transaction not found or unauthorized",
         )
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return {"message": "Transaction deleted successfully"}
 
 
@@ -145,7 +145,7 @@ async def create_app_usage_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     session = await telemetry_service.create_app_usage(db, user_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return session
 
 
@@ -161,7 +161,7 @@ async def create_app_usage_batch_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     items = await telemetry_service.create_app_usage_batch(db, user_id, data.sessions)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return items
 
 
@@ -214,7 +214,7 @@ async def create_focus_session_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     session = await telemetry_service.create_focus_session(db, user_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return session
 
 
@@ -317,7 +317,7 @@ async def delete_habit_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Habit not found or unauthorized",
         )
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return {"message": "Habit deleted successfully"}
 
 
@@ -333,7 +333,7 @@ async def log_habit_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     log = await telemetry_service.log_habit(db, user_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return log
 
 
@@ -368,7 +368,7 @@ async def create_sleep_interval_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     interval = await telemetry_service.create_sleep_interval(db, user_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return interval
 
 
@@ -384,7 +384,7 @@ async def create_sleep_intervals_batch_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     intervals = await telemetry_service.create_sleep_intervals_batch(db, user_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return intervals
 
 
@@ -436,7 +436,7 @@ async def create_workout_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     workout = await telemetry_service.create_workout_session(db, user_id, data)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return workout
 
 

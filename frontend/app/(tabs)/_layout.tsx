@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 import { useEffect } from 'react';
 import FloatingTabBar from '@/src/components/navigation/FloatingTabBar';
+import { OfflineOutboxBanner } from '@/src/components/ui/OfflineOutboxBanner';
 import { restoreAutoTracking } from '@/src/services/autoTrackingService';
 
 export default function TabLayout() {
@@ -10,7 +11,9 @@ export default function TabLayout() {
   }, []);
 
   return (
-    <Tabs
+    <>
+      <OfflineOutboxBanner />
+      <Tabs
       screenOptions={{
         headerShown: false,
       }}
@@ -53,5 +56,6 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+    </>
   );
 }

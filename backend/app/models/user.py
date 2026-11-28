@@ -43,6 +43,18 @@ class User(Base):
     currency: Mapped[str] = mapped_column(
         String(10), default="INR", server_default="INR", nullable=False
     )
+    sleep_target_hours: Mapped[float] = mapped_column(
+        Float, default=8.0, server_default="8.0", nullable=False
+    )
+    step_goal: Mapped[int] = mapped_column(
+        Integer, default=8000, server_default="8000", nullable=False
+    )
+    daily_reminder_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    daily_reminder_time: Mapped[str] = mapped_column(
+        String(5), default="21:00", server_default="21:00", nullable=False
+    )
     # P7: Token version — incremented on password change to invalidate old JWTs
     token_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"

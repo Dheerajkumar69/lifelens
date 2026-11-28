@@ -12,6 +12,7 @@ import httpx
 
 from app.config import get_settings
 from app.services.email_templates import (
+    render_account_lockout_email,
     render_password_reset_email,
     render_verification_email,
 )
@@ -179,5 +180,22 @@ async def send_verification_email(
     subject, html_body, text_body = render_verification_email(
         verify_url=verify_url,
         recipient_name=recipient_name,
+    )
+    await send_email(to_email, subject, html_body, text_body)
+
+
+async def send_account_lockout_email(
+    to_email: str,
+    recipient_name: str | None = None,
+    lockout_minutes: int = 15,
+) -> None:
+    """Send a security alert email when an account is temporarily locked due to failed logins."""
+    settings = get_settings()
+    base_url = settings.APP_PUBLIC_URL.rstrip("/")
+    reset_url = f"{base_url}/forgot-password"
+    subject, html_body, text_body = render_account_lockout_email(
+        reset_url=reset_url,
+        recipient_name=recipient_name,
+        lockout_minutes=lockout_minutes,
     )
     await send_email(to_email, subject, html_body, text_body)

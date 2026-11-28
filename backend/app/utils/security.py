@@ -30,6 +30,24 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
+def _get_jwt_signing_key() -> str:
+    """Return the signing key for the configured JWT algorithm (private key for RS256, SECRET_KEY for HS256)."""
+    if settings.ALGORITHM == "RS256":
+        if not settings.JWT_PRIVATE_KEY:
+            raise RuntimeError("JWT_PRIVATE_KEY must be configured when ALGORITHM='RS256'.")
+        return settings.JWT_PRIVATE_KEY
+    return settings.SECRET_KEY
+
+
+def _get_jwt_verification_key() -> str:
+    """Return the verification key for the configured JWT algorithm (public key for RS256, SECRET_KEY for HS256)."""
+    if settings.ALGORITHM == "RS256":
+        if not settings.JWT_PUBLIC_KEY:
+            raise RuntimeError("JWT_PUBLIC_KEY must be configured when ALGORITHM='RS256'.")
+        return settings.JWT_PUBLIC_KEY
+    return settings.SECRET_KEY
+
+
 def create_access_token(user_id: str, token_version: int = 0) -> str:
     """
     Create a short-lived JWT access token with user_id as subject.
@@ -42,7 +60,7 @@ def create_access_token(user_id: str, token_version: int = 0) -> str:
         "type": "access",
         "exp": expire,
     }
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return jwt.encode(to_encode, _get_jwt_signing_key(), algorithm=settings.ALGORITHM)
 
 
 def create_refresh_token(user_id: str, token_version: int = 0) -> tuple[str, str, int]:
@@ -60,7 +78,7 @@ def create_refresh_token(user_id: str, token_version: int = 0) -> tuple[str, str
         "jti": jti,
         "exp": expire,
     }
-    token = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    token = jwt.encode(to_encode, _get_jwt_signing_key(), algorithm=settings.ALGORITHM)
     return token, jti, ttl_seconds
 
 
@@ -72,7 +90,7 @@ def decode_refresh_token(token: str) -> dict:
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = jwt.decode(token, _get_jwt_verification_key(), algorithms=[settings.ALGORITHM])
     except JWTError:
         raise credentials_exception
 
@@ -83,14 +101,15 @@ def decode_refresh_token(token: str) -> dict:
     return payload
 
 
-def revoke_refresh_jti(jti: str, ttl_seconds: int) -> None:
+async def revoke_refresh_jti(jti: str, ttl_seconds: int) -> None:
     """Mark a refresh token JTI as revoked for its remaining lifetime."""
-    from app.cache.redis_client import redis_client, REDIS_AVAILABLE
+    from app.cache.redis_client import get_redis_client
 
     ttl = max(int(ttl_seconds), 1)
-    if REDIS_AVAILABLE and redis_client:
+    client = await get_redis_client()
+    if client is not None:
         try:
-            redis_client.setex(f"revoked_refresh:{jti}", ttl, "1")
+            await client.setex(f"revoked_refresh:{jti}", ttl, "1")
             return
         except Exception:
             pass
@@ -105,13 +124,14 @@ def revoke_refresh_jti(jti: str, ttl_seconds: int) -> None:
     _mem_revoked_refresh[jti] = now + ttl
 
 
-def is_refresh_jti_revoked(jti: str) -> bool:
+async def is_refresh_jti_revoked(jti: str) -> bool:
     """Return True if a refresh token JTI has been rotated or logged out."""
-    from app.cache.redis_client import redis_client, REDIS_AVAILABLE
+    from app.cache.redis_client import get_redis_client
 
-    if REDIS_AVAILABLE and redis_client:
+    client = await get_redis_client()
+    if client is not None:
         try:
-            if redis_client.get(f"revoked_refresh:{jti}") is not None:
+            if await client.get(f"revoked_refresh:{jti}") is not None:
                 return True
         except Exception:
             pass
@@ -136,7 +156,7 @@ async def get_current_user(
     In development mode, falls back to demo user if unauthenticated.
     """
     from app.models.user import User
-    from app.cache.redis_client import redis_client, REDIS_AVAILABLE
+    from app.cache.redis_client import get_redis_client
     import uuid
 
     credentials_exception = HTTPException(
@@ -149,7 +169,7 @@ async def get_current_user(
         raise credentials_exception
 
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = jwt.decode(token, _get_jwt_verification_key(), algorithms=[settings.ALGORITHM])
         if payload.get("type", "access") != "access":
             raise credentials_exception
         user_id: str | None = payload.get("sub")
@@ -166,9 +186,10 @@ async def get_current_user(
 
     # Fast-path: Check Redis session cache if available
     cache_key = f"user_sess:{user_id}"
-    if REDIS_AVAILABLE and redis_client:
+    client = await get_redis_client()
+    if client is not None:
         try:
-            cached_val = redis_client.get(cache_key)
+            cached_val = await client.get(cache_key)
             if cached_val is not None:
                 parts = cached_val.split(":")
                 if len(parts) == 2:
@@ -194,9 +215,9 @@ async def get_current_user(
         raise credentials_exception
 
     # Populate cache (5 minute TTL)
-    if REDIS_AVAILABLE and redis_client:
+    if client is not None:
         try:
-            redis_client.setex(cache_key, 300, f"{db_ver}:1")
+            await client.setex(cache_key, 300, f"{db_ver}:1")
         except Exception:
             pass
 

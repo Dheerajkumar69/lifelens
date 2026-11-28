@@ -23,6 +23,7 @@ import { radius } from '@/src/theme/radius';
 import { CONFIG } from '@/src/config';
 
 const STORAGE_CUSTOM_URL_KEY = '@lifelens_custom_api_url';
+const HAS_SEEN_WELCOME_KEY = '@lifelens_has_seen_welcome';
 
 export default function RootIndex() {
   const insets = useSafeAreaInsets();
@@ -30,6 +31,7 @@ export default function RootIndex() {
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
+  const [hasSeenWelcome, setHasSeenWelcome] = useState(true);
   const [retrying, setRetrying] = useState(false);
 
   // Edit Server URL Modal
@@ -75,9 +77,13 @@ export default function RootIndex() {
       }
 
       setBackendOnline(true);
-      const user = await authApi.restoreSession().catch(() => null);
+      const [user, seenWelcome] = await Promise.all([
+        authApi.restoreSession().catch(() => null),
+        AsyncStorage.getItem(HAS_SEEN_WELCOME_KEY).catch(() => null),
+      ]);
       setIsAuthenticated(Boolean(user));
       setNeedsOnboarding(Boolean(user && user.has_completed_onboarding === false));
+      setHasSeenWelcome(seenWelcome === 'true');
     } catch {
       setBackendOnline(false);
       if (isRetry) {
@@ -286,7 +292,7 @@ export default function RootIndex() {
     return <Redirect href={needsOnboarding ? '/onboarding' : '/(tabs)/home'} />;
   }
 
-  return <Redirect href="/login" />;
+  return <Redirect href={hasSeenWelcome ? '/login' : '/welcome'} />;
 }
 
 const styles = StyleSheet.create({

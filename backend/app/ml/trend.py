@@ -2,18 +2,21 @@
 ARIMA Time-Series Trend Prediction for LifeLens AI.
 
 Forecasts 7-day ahead trends for sleep_score, productivity_score, life_score.
-Uses ARIMA(1,1,1) — suitable for daily behavioral series (30+ data points).
+Uses ARIMA(1,1,1) — suitable for daily behavioral series (30+ data points),
+with deterministic linear-regression fallback on convergence failure.
 Upgrades to LSTM in Phase 3 (90+ days).
 """
 
+import logging
 import warnings
 
+import numpy as np
 import pandas as pd
+from statsmodels.tools.sm_exceptions import ConvergenceWarning, EstimationWarning
 from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.stattools import adfuller
 
-warnings.filterwarnings('ignore')
-
+logger = logging.getLogger("lifelens.ml.trend")
 
 TREND_METRICS = ['sleep_score', 'productivity_score', 'life_score']
 MIN_DATA_FOR_ARIMA = 30
@@ -23,15 +26,47 @@ FORECAST_DAYS = 7
 def check_stationarity(series: pd.Series) -> bool:
     """ADF test: p < 0.05 → stationary."""
     try:
-        result = adfuller(series.dropna())
-        return bool(result[1] < 0.05)
+        result = adfuller(series.dropna(), result_object=True)
+        return bool(result.pvalue < 0.05)
     except Exception:
         return False
 
 
+def _fit_linear_trend(series: pd.Series, forecast_days: int, reason: str) -> dict:
+    """Deterministic linear trend fallback when ARIMA fails to converge."""
+    y = series.astype(float).to_numpy()
+    x = np.arange(len(y), dtype=float)
+    slope, intercept = np.polyfit(x, y, 1)
+
+    residuals = y - (slope * x + intercept)
+    std_err = float(np.std(residuals, ddof=2)) if len(y) > 2 else 0.0
+    # 80% prediction interval z-score (~1.2816)
+    margin = 1.2816 * std_err
+
+    future_x = np.arange(len(y), len(y) + forecast_days, dtype=float)
+    forecast_vals = slope * future_x + intercept
+
+    trend_direction = (
+        'declining' if slope < -0.5 else
+        'improving' if slope > 0.5 else
+        'stable'
+    )
+
+    return {
+        'forecast':        [round(float(v), 2) for v in forecast_vals.tolist()],
+        'conf_lower':      [round(float(v - margin), 2) for v in forecast_vals.tolist()],
+        'conf_upper':      [round(float(v + margin), 2) for v in forecast_vals.tolist()],
+        'slope_per_day':   round(float(slope), 4),
+        'trend_direction': trend_direction,
+        'method':          'linear_fallback',
+        'fallback_reason': reason,
+    }
+
+
 def fit_arima(series: pd.Series, forecast_days: int = FORECAST_DAYS) -> dict:
     """
-    Fit ARIMA(1,1,1) on a time series.
+    Fit ARIMA(1,1,1) on a time series, falling back to linear trend if MLE
+    fails to converge.
     Returns 7-day forecast, confidence intervals, slope, and trend direction.
     """
     series = series.dropna()
@@ -43,11 +78,20 @@ def fit_arima(series: pd.Series, forecast_days: int = FORECAST_DAYS) -> dict:
         }
 
     try:
-        model  = ARIMA(series, order=(1, 1, 1))
-        result = model.fit()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            warnings.simplefilter("ignore", EstimationWarning)
+            warnings.simplefilter("error", ConvergenceWarning)
+            model = ARIMA(series, order=(1, 1, 1))
+            result = model.fit()
 
-        forecast    = result.forecast(steps=forecast_days)
-        conf_int    = result.get_forecast(steps=forecast_days).conf_int(alpha=0.2)
+        mle_retvals = getattr(result, "mle_retvals", None)
+        if isinstance(mle_retvals, dict) and not mle_retvals.get("converged", True):
+            logger.info("ARIMA MLE did not converge; using linear trend fallback.")
+            return _fit_linear_trend(series, forecast_days, "ARIMA MLE did not converge")
+
+        forecast = result.forecast(steps=forecast_days)
+        conf_int = result.get_forecast(steps=forecast_days).conf_int(alpha=0.2)
 
         slope = float((forecast.iloc[-1] - forecast.iloc[0]) / max(1, forecast_days - 1))
 
@@ -64,9 +108,14 @@ def fit_arima(series: pd.Series, forecast_days: int = FORECAST_DAYS) -> dict:
             'slope_per_day':   round(slope, 4),
             'trend_direction': trend_direction,
             'aic':             round(float(result.aic), 2),
+            'method':          'arima',
         }
+    except ConvergenceWarning as cw:
+        logger.info("ARIMA ConvergenceWarning (%s); using linear trend fallback.", cw)
+        return _fit_linear_trend(series, forecast_days, f"ConvergenceWarning: {cw}")
     except Exception as e:
-        return {'error': str(e), 'trend_direction': 'stable'}
+        logger.warning("ARIMA failed (%s); using linear trend fallback.", e)
+        return _fit_linear_trend(series, forecast_days, str(e))
 
 
 def run_all_trend_forecasts(df: pd.DataFrame) -> dict:

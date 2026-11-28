@@ -18,7 +18,7 @@ import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import { CONFIG } from '@/src/config';
-import { analyticsApi, getDashboardData } from '@/src/services/api';
+import { analyticsApi, authApi, getDashboardData } from '@/src/services/api';
 import type { DashboardData } from '@/src/features/dashboard/dashboard.types';
 import type { LifeScoreHistoryPoint, CorrelationResponse } from '@/src/types/api.types';
 
@@ -26,6 +26,7 @@ import LifeScoreHero from '@/src/components/dashboard/LifeScoreHero';
 import MetricGrid from '@/src/components/dashboard/MetricGrid';
 import ScoreBreakdown from '@/src/components/dashboard/ScoreBreakdown';
 import LifeScoreTrend from '@/src/components/dashboard/LifeScoreTrend';
+import { EmptyState } from '@/src/components/ui/EmptyState';
 import { ScoreBadge } from '@/src/components/ui/ScoreBadge';
 import { getScoreClassification } from '@/src/utils/scoreClassification';
 
@@ -168,6 +169,19 @@ export default function AnalyticsScreen() {
           <View style={styles.centerContainer}>
             <ActivityIndicator size="large" color={colors.darkButton} />
             <Text style={styles.loadingText}>Loading analytics telemetry...</Text>
+          </View>
+        ) : trendPoints.length === 0 && !dashboardData?.latestEntry ? (
+          <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
+            <EmptyState
+              variant="analytics"
+              primaryActionLabel="Log First Entry"
+              onPrimaryAction={() => router.push('/(tabs)/new-entry')}
+              secondaryActionLabel="Load 35-Day Demo Data"
+              onSecondaryAction={async () => {
+                await authApi.loadDemoData(false);
+                fetchAnalytics();
+              }}
+            />
           </View>
         ) : (
           <>

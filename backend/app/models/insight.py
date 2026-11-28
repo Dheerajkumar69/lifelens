@@ -3,7 +3,7 @@ from datetime import date, datetime
 from enum import Enum as PyEnum
 from sqlalchemy import (
     String, Text, Date, Boolean, DateTime,
-    ForeignKey, Index, func, JSON
+    ForeignKey, Index, UniqueConstraint, func, JSON
 )
 # Migration 001 creates native PostgreSQL enums for these two columns
 # (insighttypeenum/severityenum), so the ORM must use native_enum=True to bind
@@ -67,6 +67,10 @@ class Insight(Base):
     __table_args__ = (
         Index("idx_insights_user_date",     "user_id", "date"),
         Index("idx_insights_user_severity", "user_id", "severity"),
+        UniqueConstraint(
+            "user_id", "date", "insight_type", "title",
+            name="uq_insights_user_date_type_title",
+        ),
     )
 
     def __repr__(self) -> str:

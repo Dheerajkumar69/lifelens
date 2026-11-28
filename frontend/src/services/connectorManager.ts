@@ -19,6 +19,7 @@ import { syncHealthMetrics } from '@/src/services/healthSyncService';
 import { getPlatformOS } from '@/src/utils/platform';
 import { syncDeviceUsage } from '@/src/services/deviceUsageService';
 import { parseSmsBatch } from '@/src/services/smsParserService';
+import { registerBackgroundSyncTask } from '@/src/services/backgroundSyncTask';
 
 const CONNECTORS_CACHE_KEY = '@lifelens_connectors_cache';
 const LAST_SYNC_KEY = '@lifelens_last_sync_timestamp';
@@ -176,9 +177,11 @@ export async function getLastSyncTimestamp(): Promise<string | null> {
 }
 
 /**
- * Schedules daily background synchronization worker for 06:00 AM local time.
+ * Schedules daily background synchronization worker for 06:00 AM local time
+ * and registers the OS-managed BackgroundFetch task so syncing continues when suspended.
  */
 export function scheduleMorningSyncWorker(): () => void {
+  void registerBackgroundSyncTask().catch(() => false);
   const calculateDelayUntilNext6AM = () => {
     const now = new Date();
     const next6AM = new Date(now);

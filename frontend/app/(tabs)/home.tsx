@@ -21,6 +21,7 @@ import { DashboardData } from '@/src/features/dashboard/dashboard.types';
 import { getDashboardData, authApi, briefingsApi, entriesApi } from '@/src/services/api';
 
 import DashboardHeader from '@/src/components/dashboard/DashboardHeader';
+import DashboardEmpty from '@/src/components/dashboard/DashboardEmpty';
 import WeeklyDateSelector from '@/src/components/dashboard/WeeklyDateSelector';
 import LifeScoreCard from '@/src/components/dashboard/LifeScoreCard';
 import LifeStatsGrid from '@/src/components/dashboard/LifeStatsGrid';
@@ -89,6 +90,7 @@ export default function DashboardScreen() {
   const [showWeeklyStoryModal, setShowWeeklyStoryModal] = useState(false);
   const [showAlertsModal, setShowAlertsModal] = useState(false);
   const [unreadAlertCount, setUnreadAlertCount] = useState(0);
+  const [loadingDemo, setLoadingDemo] = useState(false);
 
   // Telemetry modals
   const [showWorkoutModal, setShowWorkoutModal] = useState(false);
@@ -304,60 +306,28 @@ export default function DashboardScreen() {
         />
 
         {isFirstUseEmpty ? (
-          <View style={styles.emptyHeroCard}>
-            <View style={styles.emptyIllustration}>
-              <View style={styles.emptyOuterRing}>
-                <View style={styles.emptyInnerCircle}>
-                  <Ionicons name="compass-outline" size={44} color={colors.darkButton} />
-                </View>
-              </View>
-            </View>
-            <Text style={styles.emptyKicker}>YOUR JOURNEY STARTS HERE</Text>
-            <Text style={styles.emptyTitle}>No days tracked yet</Text>
-            <Text style={styles.emptyDesc}>
-              LifeLens turns a 30-second daily check-in into sleep recovery insights, budget
-              forecasts, and productivity predictions.
-            </Text>
-
-            <View style={styles.unlockList}>
-              <View style={styles.unlockRow}>
-                <Ionicons name="checkmark-circle" size={18} color="#16A34A" />
-                <Text style={styles.unlockText}>Day 1: Instant Life Score & Morning Briefing</Text>
-              </View>
-              <View style={styles.unlockRow}>
-                <Ionicons name="trending-up" size={18} color="#2563EB" />
-                <Text style={styles.unlockText}>Day 3: Trend Charts & Circadian Drift Alerts</Text>
-              </View>
-              <View style={styles.unlockRow}>
-                <Ionicons name="sparkles" size={18} color="#7C3AED" />
-                <Text style={styles.unlockText}>Day 7: ML Correlations & Behavioral Clusters</Text>
-              </View>
-            </View>
-
-            <Pressable
-              style={({ pressed }) => [styles.emptyPrimaryBtn, pressed && styles.cardPressed]}
-              onPress={() =>
-                router.push({
-                  pathname: '/(tabs)/new-entry',
-                  params: { date: todayStr },
-                })
+          <DashboardEmpty
+            primaryActionLabel="Start by Logging Your First Day"
+            onAddEntry={() =>
+              router.push({
+                pathname: '/(tabs)/new-entry',
+                params: { date: todayStr },
+              })
+            }
+            loadingDemo={loadingDemo}
+            onLoadDemoData={async () => {
+              setLoadingDemo(true);
+              try {
+                await authApi.loadDemoData(false);
+                await loadData();
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : 'Failed to load demo data.';
+                Alert.alert('Demo Data Error', msg);
+              } finally {
+                setLoadingDemo(false);
               }
-              accessibilityRole="button"
-              accessibilityLabel="Start by logging your first day"
-            >
-              <Ionicons name="add-circle-outline" size={20} color="#FFFFFF" />
-              <Text style={styles.emptyPrimaryBtnText}>Start by Logging Your First Day</Text>
-            </Pressable>
-
-            <Pressable
-              style={styles.emptySecondaryBtn}
-              onPress={() => router.push('/(tabs)/settings')}
-              accessibilityRole="button"
-              accessibilityLabel="Configure monthly budget"
-            >
-              <Text style={styles.emptySecondaryBtnText}>Adjust Monthly Budget & Currency</Text>
-            </Pressable>
-          </View>
+            }}
+          />
         ) : (
           <>
             {/* Daily Morning Briefing Card (if present) */}
@@ -386,7 +356,7 @@ export default function DashboardScreen() {
             {/* Consolidated Daily Life Stats Grid (Steps, Sleep, Focus, Expenses, Screen Time, Wellbeing) */}
             <LifeStatsGrid
               entry={activeEntry}
-              stepGoal={10000}
+              stepGoal={currentUser?.step_goal || 8000}
               dateLabel={selectedDateLabel}
               isToday={selectedDate === todayStr}
               currency={userCurrency}

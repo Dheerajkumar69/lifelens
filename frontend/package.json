@@ -8,6 +8,7 @@
     "@react-navigation/bottom-tabs": "^7.18.18",
     "expo": "~58.0.25",
     "expo-av": "^16.0.8",
+    "expo-background-fetch": "~58.0.13",
     "expo-constants": "~58.0.16",
     "expo-font": "~58.0.12",
     "expo-linking": "~58.0.17",
@@ -18,11 +19,14 @@
     "expo-sqlite": "~58.0.17",
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "~58.0.5",
+    "expo-task-manager": "~58.0.14",
     "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.0.8",
+    "idb": "^8.0.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-health": "^1.19.0",
     "react-native-health-connect": "^4.1.3",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
@@ -55,7 +59,9 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/**/*.test.mjs",
     "build": "expo export",
-    "build:web": "expo export --platform web"
+    "build:web": "expo export --platform web",
+    "build:dev:android": "eas build --profile development --platform android",
+    "build:dev:ios": "eas build --profile development --platform ios"
   },
   "private": true
 }

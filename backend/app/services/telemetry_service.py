@@ -973,10 +973,13 @@ async def _rollup_sleep_intervals(
     deep_ratio = deep_mins / max(1, asleep_mins)
     rem_ratio = rem_mins / max(1, asleep_mins)
 
-    # Bedtime derivation
+    # Bedtime derivation in user's local timezone
+    from app.utils.date_utils import to_user_timezone
+    u_res = await db.execute(select(User.timezone).where(User.id == uid))
+    user_tz = u_res.scalar_one_or_none() or "UTC"
     asleep_intervals = [i for i in intervals if i.stage.upper() in asleep_stages]
     earliest_start = min((i.start_time for i in asleep_intervals), default=None)
-    bedtime_time = earliest_start.time() if earliest_start else None
+    bedtime_time = to_user_timezone(earliest_start, user_tz).time() if earliest_start else None
 
     # Quality score (1-5)
     quality = 3
@@ -1210,11 +1213,14 @@ async def get_sleep_summary(
         _union_minutes([(ensure_utc(i.start_time), ensure_utc(i.end_time)) for i in intervals]) / 60.0,
         2,
     )
+    from app.utils.date_utils import to_user_timezone
+    u_res = await db.execute(select(User.timezone).where(User.id == uid))
+    user_tz = u_res.scalar_one_or_none() or "UTC"
     asleep_intervals = [i for i in intervals if i.stage.upper() in {"CORE", "DEEP", "REM", "LIGHT"}]
     earliest_asleep = min((i.start_time for i in asleep_intervals), default=None)
     latest_asleep = max((i.end_time for i in asleep_intervals), default=None)
-    bedtime_str = earliest_asleep.strftime("%H:%M") if earliest_asleep else None
-    wake_str = latest_asleep.strftime("%H:%M") if latest_asleep else None
+    bedtime_str = to_user_timezone(earliest_asleep, user_tz).strftime("%H:%M") if earliest_asleep else None
+    wake_str = to_user_timezone(latest_asleep, user_tz).strftime("%H:%M") if latest_asleep else None
 
     # Get resting heart rate from DailyEntry if available
     de_stmt = select(DailyEntry).where(

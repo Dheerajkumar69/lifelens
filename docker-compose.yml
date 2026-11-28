@@ -44,6 +44,8 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-auto}
       LLM_MODEL: ${LLM_MODEL:-gemini-1.5-pro}
       ENVIRONMENT:  development
+      DEBUG: "true"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       FRONTEND_URL: http://localhost:8081
     depends_on:
       db:
@@ -110,6 +112,23 @@ services:
       api:
         condition: service_healthy
     restart: "no"
+
+  flower:
+    build: ./backend
+    command: celery -A app.tasks.celery_app.celery_app flower --port=5555
+    expose:
+      - "5555"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://lifelens:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/lifelens_db
+      REDIS_URL:    redis://redis:6379/0
+      SECRET_KEY:   ${SECRET_KEY:?SECRET_KEY is required}
+      ENVIRONMENT:  development
+      LOG_LEVEL:    ${LOG_LEVEL:-INFO}
+    depends_on:
+      redis:
+        condition: service_healthy
+      worker:
+        condition: service_started
 
 volumes:
   postgres_data:

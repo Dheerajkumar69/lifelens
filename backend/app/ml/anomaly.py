@@ -7,7 +7,12 @@ Fixes applied:
     on small datasets (14 days → at most 0.21 contamination)
 """
 
-from app.ml.base import MODELS_DIR
+from app.ml.base import (
+    MODELS_DIR,
+    ensure_local_model,
+    generate_model_version,
+    save_model_artifact,
+)
 
 import joblib
 import pandas as pd
@@ -58,8 +63,14 @@ def train_anomaly_detector(df: pd.DataFrame, user_id: str) -> dict:
     joblib.dump(model,  model_path)
     joblib.dump(scaler, scaler_path)
 
+    version = generate_model_version()
+    meta = save_model_artifact(model_path, "isolation_forest", user_id, model_version=version)
+    save_model_artifact(scaler_path, "anomaly_scaler", user_id, model_version=version)
+
     return {
         'model_path':    str(model_path),
+        'model_version': meta['model_version'],
+        'trained_at':    meta['trained_at'],
         'n_samples':     len(X),
         'contamination': round(contamination, 4),
         'n_estimators':  100,
@@ -77,7 +88,7 @@ def detect_anomaly(
     model_path  = MODELS_DIR / f"isolation_forest_{user_id}.joblib"
     scaler_path = MODELS_DIR / f"anomaly_scaler_{user_id}.joblib"
 
-    if not model_path.exists() or not scaler_path.exists():
+    if not ensure_local_model(model_path, user_id=user_id) or not ensure_local_model(scaler_path, user_id=user_id):
         return {'anomaly_score': 0.0, 'is_anomaly': False, 'feature_deviations': {}}
 
     model  = joblib.load(model_path)
@@ -125,4 +136,4 @@ def detect_anomaly(
 
 
 def model_exists(user_id: str) -> bool:
-    return (MODELS_DIR / f"isolation_forest_{user_id}.joblib").exists()
+    return ensure_local_model(MODELS_DIR / f"isolation_forest_{user_id}.joblib", user_id=user_id)

@@ -144,6 +144,17 @@ The mobile app runs on Expo SDK 58 inside the `frontend/` directory.
    - Press **`a`** to open in Android Emulator / connected device.
    - Scan the terminal QR code with the **Expo Go** app on your phone.
 
+> [!IMPORTANT]
+> **Expo Go vs. Development Build Limitations:**
+> Native device bridges — **Voice Recording (`expo-av`)**, **Apple HealthKit (`react-native-health`)**, **Android Health Connect**, **On-Device `READ_SMS` Parsing**, and **OS Background Fetch (`expo-background-fetch`)** — **do not run inside Expo Go**.
+> - For **Web**, Voice Mode automatically uses the browser `MediaRecorder` API and offline persistence uses `IndexedDB` (`idb`).
+> - For **iOS & Android native testing**, create a custom **EAS Development Build**:
+>   ```bash
+>   cd frontend
+>   npm run build:dev:android   # eas build --profile development --platform android
+>   npm run build:dev:ios       # eas build --profile development --platform ios
+>   ```
+
 ---
 
 ## Automated Verification & Tests

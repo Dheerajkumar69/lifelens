@@ -8,6 +8,8 @@ import {
   apiPost,
   apiPatch,
   apiDelete,
+  fetchWithAuthRetry,
+  handleResponseError,
   setAccessToken,
   setRefreshToken,
   setCurrentUserId,
@@ -20,7 +22,14 @@ import {
   getAccessToken,
   getRefreshToken,
 } from './client';
-import type { TokenResponse, User, UserSettingsUpdate } from '@/src/types/api.types';
+import type {
+  DemoDataClearResponse,
+  DemoDataSeedResponse,
+  RegisterExtras,
+  TokenResponse,
+  User,
+  UserSettingsUpdate,
+} from '@/src/types/api.types';
 import { queryCache } from '@/src/utils/queryCache';
 import { isNativePlatform } from '@/src/utils/platform';
 
@@ -41,17 +50,47 @@ export const authApi = {
   /**
    * Register a new user account and persist tokens securely.
    */
-  register: async (email: string, password: string, fullName?: string): Promise<TokenResponse> => {
+  register: async (
+    email: string,
+    password: string,
+    fullName?: string,
+    extras?: RegisterExtras
+  ): Promise<TokenResponse> => {
     const data = await apiPost<TokenResponse>('/api/auth/register', {
       email,
       password,
       full_name: fullName,
+      ...extras,
     });
     await setAccessToken(data.access_token);
     await setRefreshToken(data.refresh_token ?? null);
     await setCurrentUserId(data.user_id);
     queryCache.invalidate();
     return data;
+  },
+
+  /**
+   * Load 35 days of realistic demo data for first-time exploration.
+   */
+  loadDemoData: async (reset = false): Promise<DemoDataSeedResponse> => {
+    const res = await apiPost<DemoDataSeedResponse>(`/api/auth/demo-data?reset=${reset}`, {});
+    queryCache.invalidate();
+    return res;
+  },
+
+  /**
+   * Clear sample/demo entries and insights for the authenticated user.
+   */
+  clearDemoData: async (): Promise<DemoDataClearResponse> => {
+    const response = await fetchWithAuthRetry('/api/auth/demo-data', (headers) => ({
+      method: 'DELETE',
+      headers,
+    }));
+    if (!response.ok) {
+      await handleResponseError('DELETE', '/api/auth/demo-data', response);
+    }
+    queryCache.invalidate();
+    return response.json() as Promise<DemoDataClearResponse>;
   },
 
   /**

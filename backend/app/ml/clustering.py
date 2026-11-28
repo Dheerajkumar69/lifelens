@@ -7,7 +7,12 @@ Fixes applied per audit:
   - predict_cluster guards for missing labels file
 """
 
-from app.ml.base import MODELS_DIR
+from app.ml.base import (
+    MODELS_DIR,
+    ensure_local_model,
+    generate_model_version,
+    save_model_artifact,
+)
 import json
 
 import joblib
@@ -112,8 +117,14 @@ def train_clustering_pipeline(df: pd.DataFrame, user_id: str) -> dict:
     with open(labels_path, 'w') as f:
         json.dump({str(k): v for k, v in label_map.items()}, f)
 
+    version = generate_model_version()
+    meta = save_model_artifact(model_path, "kmeans", user_id, model_version=version)
+    save_model_artifact(labels_path, "kmeans_labels", user_id, model_version=version)
+
     return {
         'model_path':       str(model_path),
+        'model_version':    meta['model_version'],
+        'trained_at':       meta['trained_at'],
         'silhouette_score': round(sil_score, 4),
         'n_samples':        len(X),
         'k':                k,
@@ -129,13 +140,13 @@ def predict_cluster(df_row: pd.DataFrame, user_id: str) -> tuple[int, str]:
     model_path  = MODELS_DIR / f"kmeans_{user_id}.joblib"
     labels_path = MODELS_DIR / f"cluster_labels_{user_id}.json"
 
-    if not model_path.exists():
+    if not ensure_local_model(model_path, user_id=user_id):
         return -1, "Unknown"
 
     pipe = joblib.load(model_path)
 
     # FIX: guard for missing labels file (model exists but labels were deleted)
-    if not labels_path.exists():
+    if not ensure_local_model(labels_path, user_id=user_id):
         return -1, "Unknown"
 
     with open(labels_path) as f:
@@ -148,4 +159,4 @@ def predict_cluster(df_row: pd.DataFrame, user_id: str) -> tuple[int, str]:
 
 
 def model_exists(user_id: str) -> bool:
-    return (MODELS_DIR / f"kmeans_{user_id}.joblib").exists()
+    return ensure_local_model(MODELS_DIR / f"kmeans_{user_id}.joblib", user_id=user_id)

@@ -59,23 +59,25 @@ def _rule_chronic_sleep_debt(d: dict) -> Optional[InsightResult]:
     # Needs ≥7 days for the 7d rolling average to be meaningful
     if _v(d, 'days_tracked', 7) < 7:
         return None
-    avg = _v(d, 'sleep_7d_avg', 8)
-    if avg < 5.5:
+    sleep_target = float(_v(d, 'sleep_target_hours', 8.0) or 8.0)
+    avg = _v(d, 'sleep_7d_avg', sleep_target)
+    critical_thresh = max(4.5, sleep_target - 2.0)
+    warning_thresh = max(5.5, sleep_target - 1.0)
+    if avg < critical_thresh:
         return InsightResult(
             severity=Severity.CRITICAL, insight_type=InsightType.SLEEP,
             title="Chronic Sleep Deprivation Detected",
-            message=f"Your 7-day average sleep is only {avg:.1f}h. "
-                    f"Chronic sleep debt impairs memory consolidation and immune function. "
-                    f"Target ≥7h per night.",
-            data_payload={'7d_avg': avg, 'threshold': 5.5},
+            message=f"Your 7-day average sleep is only {avg:.1f}h against your {sleep_target:.1f}h target. "
+                    f"Chronic sleep debt impairs memory consolidation and immune function.",
+            data_payload={'7d_avg': avg, 'threshold': critical_thresh, 'sleep_target_hours': sleep_target},
         )
-    elif avg < 6.5:
+    elif avg < warning_thresh:
         return InsightResult(
             severity=Severity.WARNING, insight_type=InsightType.SLEEP,
-            title="Below-Optimal Sleep Average",
-            message=f"Your 7-day sleep average is {avg:.1f}h — below the recommended 7-9h. "
+            title="Below-Target Sleep Average",
+            message=f"Your 7-day sleep average is {avg:.1f}h — below your {sleep_target:.1f}h goal. "
                     f"Even 30 extra minutes can meaningfully improve alertness.",
-            data_payload={'7d_avg': avg},
+            data_payload={'7d_avg': avg, 'sleep_target_hours': sleep_target},
         )
     return None
 
@@ -148,23 +150,32 @@ def _rule_social_media_overuse(d: dict) -> Optional[InsightResult]:
 
 
 def _rule_sedentary_day(d: dict) -> Optional[InsightResult]:
-    steps = _v(d, 'steps', 10000)
+    step_goal = int(_v(d, 'step_goal', 10000) or 10000)
+    steps = _v(d, 'steps', step_goal)
     if steps < 2000:
         return InsightResult(
             severity=Severity.CRITICAL, insight_type=InsightType.HEALTH,
             title="Extremely Sedentary Day",
-            message=f"You only walked {steps:,} steps today. "
+            message=f"You only walked {steps:,} steps today (goal: {step_goal:,}). "
                     f"Prolonged inactivity raises cardiovascular risk. "
                     f"Even a 10-minute walk makes a measurable difference.",
-            data_payload={'steps': steps, 'threshold': 2000},
+            data_payload={'steps': steps, 'threshold': 2000, 'step_goal': step_goal},
         )
-    elif steps < 5000:
+    elif steps < int(step_goal * 0.5):
         return InsightResult(
             severity=Severity.WARNING, insight_type=InsightType.HEALTH,
             title="Low Physical Activity",
-            message=f"You took {steps:,} steps today — 50% below the 10,000 target. "
+            message=f"You took {steps:,} steps today — under half of your {step_goal:,} step goal. "
                     f"Physical activity directly boosts cognitive performance.",
-            data_payload={'steps': steps},
+            data_payload={'steps': steps, 'step_goal': step_goal},
+        )
+    elif steps >= step_goal:
+        return InsightResult(
+            severity=Severity.INFO, insight_type=InsightType.HEALTH,
+            title="Daily Step Goal Achieved",
+            message=f"You hit {steps:,} steps today, surpassing your {step_goal:,}-step goal. "
+                    f"Consistent movement supports deep sleep and next-day focus.",
+            data_payload={'steps': steps, 'step_goal': step_goal},
         )
     return None
 

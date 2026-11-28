@@ -1,14 +1,19 @@
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
 
-import { SignUpScreen } from '@/src/features/auth/SignUpScreen';
+import { SignUpScreen, type SignUpRegistrationExtras } from '@/src/features/auth/SignUpScreen';
 import { authApi } from '@/src/services/api';
 import { CONFIG } from '@/src/config';
 
 export default function SignUpRoute() {
-  const handleSignUp = async (name: string, email: string, password: string) => {
+  const handleSignUp = async (
+    name: string,
+    email: string,
+    password: string,
+    extras?: SignUpRegistrationExtras
+  ) => {
     try {
-      await authApi.register(email, password, name);
+      await authApi.register(email, password, name, extras);
       router.replace('/onboarding');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Registration failed. Please try again.';

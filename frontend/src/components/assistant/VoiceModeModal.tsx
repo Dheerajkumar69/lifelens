@@ -53,6 +53,7 @@ export function VoiceModeModal({
   const [isMuted, setIsMuted] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
+  const voiceCapability = voiceService.getRecordingCapability();
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -261,6 +262,31 @@ export function VoiceModeModal({
         <View style={styles.statusBanner}>
           <Text style={styles.statusText}>{statusMessage}</Text>
         </View>
+
+        {!voiceCapability.supported && voiceCapability.reason ? (
+          <View style={styles.devBuildNotice} accessibilityRole="alert">
+            <Ionicons name="information-circle" size={18} color={colors.darkButton} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.devBuildNoticeTitle}>
+                {voiceCapability.isExpoGo
+                  ? 'Development Build Required for Mobile Voice'
+                  : 'Voice Recording Unavailable'}
+              </Text>
+              <Text style={styles.devBuildNoticeBody}>{voiceCapability.reason}</Text>
+              {onSwitchToText ? (
+                <TouchableOpacity
+                  style={styles.devBuildSwitchBtn}
+                  onPress={() => {
+                    onClose();
+                    onSwitchToText(transcribedQuery || undefined);
+                  }}
+                >
+                  <Text style={styles.devBuildSwitchBtnText}>Use Text Chat Instead</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
 
         {toastMessage ? (
           <View style={styles.toastBar} accessibilityRole="alert">
@@ -570,6 +596,43 @@ const styles = StyleSheet.create({
   stopSpeechBtnText: {
     ...typography.button,
     fontSize: 13,
+    color: '#FFFFFF',
+  },
+  devBuildNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.xs,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: '#EFF5FA',
+    borderWidth: 1,
+    borderColor: '#D0E4F5',
+  },
+  devBuildNoticeTitle: {
+    ...typography.button,
+    fontSize: 13,
+    color: colors.darkButton,
+    marginBottom: 2,
+  },
+  devBuildNoticeBody: {
+    ...typography.caption,
+    fontSize: 12,
+    color: colors.textSecondary,
+    lineHeight: 16,
+  },
+  devBuildSwitchBtn: {
+    marginTop: spacing.xs,
+    alignSelf: 'flex-start',
+    backgroundColor: colors.darkButton,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+  },
+  devBuildSwitchBtnText: {
+    ...typography.button,
+    fontSize: 12,
     color: '#FFFFFF',
   },
 });

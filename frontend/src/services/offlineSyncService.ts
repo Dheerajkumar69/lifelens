@@ -15,6 +15,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isNativePlatform } from '@/src/utils/platform';
 import { getNativeSQLiteDb } from '@/src/services/nativeSqliteDriver';
+import {
+  isIndexedDBAvailable,
+  idbPutMutation,
+  idbGetAllMutations,
+  idbGetMutation,
+  idbDeleteCompletedMutations,
+  idbClearAllMutations,
+  idbPutCacheEntity,
+  idbGetCacheEntity,
+  OfflineStorageQuotaError,
+} from '@/src/services/webOutboxDb';
+
+export { OfflineStorageQuotaError };
 
 export type MutationStatus = 'PENDING' | 'IN_PROGRESS' | 'FAILED' | 'COMPLETED' | 'DEAD_LETTER';
 
@@ -53,7 +66,29 @@ class OfflineSyncEngine {
   private db: unknown = null;
   private isInitialized = false;
   private connectivityListeners = new Set<(online: boolean) => void>();
+  private outboxListeners = new Set<(pendingCount: number) => void>();
   private webListenersAttached = false;
+
+  private shouldUseIndexedDB(): boolean {
+    return !this.db && !isNativePlatform() && isIndexedDBAvailable();
+  }
+
+  private async notifyOutboxChanged(): Promise<void> {
+    if (this.outboxListeners.size === 0) return;
+    try {
+      const pending = await this.getPendingMutations();
+      const count = pending.length;
+      this.outboxListeners.forEach((listener) => {
+        try {
+          listener(count);
+        } catch (err) {
+          console.warn('[OfflineSyncEngine] Error in outbox listener:', err);
+        }
+      });
+    } catch {
+      // ignore notification errors
+    }
+  }
 
   async initialize(): Promise<void> {
     if (this.isInitialized) return;
@@ -119,6 +154,18 @@ class OfflineSyncEngine {
     });
   }
 
+  subscribeToOutbox(listener: (pendingCount: number) => void): () => void {
+    this.outboxListeners.add(listener);
+    return () => {
+      this.outboxListeners.delete(listener);
+    };
+  }
+
+  async getPendingCount(userId?: string | null): Promise<number> {
+    const pending = await this.getPendingMutations(userId);
+    return pending.length;
+  }
+
   // --------------------------------------------------------------------------
   // Mutation Outbox Operations
   // --------------------------------------------------------------------------
@@ -162,16 +209,24 @@ class OfflineSyncEngine {
             mutation.userId,
           ]
         );
+        await this.notifyOutboxChanged();
         return mutation;
       } catch {
-        // Fall back to AsyncStorage
+        // Fall back to web/AsyncStorage
       }
     }
 
-    // AsyncStorage fallback
+    if (this.shouldUseIndexedDB()) {
+      await idbPutMutation(mutation);
+      await this.notifyOutboxChanged();
+      return mutation;
+    }
+
+    // AsyncStorage fallback (e.g. Node test environment without IndexedDB)
     const outbox = await this.getOutboxList();
     outbox.push(mutation);
     await AsyncStorage.setItem(OUTBOX_STORAGE_KEY, JSON.stringify(outbox));
+    await this.notifyOutboxChanged();
     return mutation;
   }
 
@@ -206,7 +261,9 @@ class OfflineSyncEngine {
       }
     }
 
-    const outbox = await this.getOutboxList();
+    const outbox = this.shouldUseIndexedDB()
+      ? await idbGetAllMutations()
+      : await this.getOutboxList();
     // IN_PROGRESS is included so mutations interrupted by an app crash are retried.
     return outbox.filter(
       (m) =>
@@ -241,6 +298,10 @@ class OfflineSyncEngine {
       }
     }
 
+    if (this.shouldUseIndexedDB()) {
+      return idbGetAllMutations();
+    }
+
     return this.getOutboxList();
   }
 
@@ -264,10 +325,27 @@ class OfflineSyncEngine {
           sql,
           status === 'FAILED' ? [error || null, id] : [status, error || null, id]
         );
+        await this.notifyOutboxChanged();
         return;
       } catch {
         // Fall back
       }
+    }
+
+    if (this.shouldUseIndexedDB()) {
+      const target = await idbGetMutation(id);
+      if (target) {
+        target.lastError = error || null;
+        if (status === 'FAILED') {
+          target.retryCount += 1;
+          target.status = target.retryCount >= MAX_MUTATION_RETRIES ? 'DEAD_LETTER' : 'FAILED';
+        } else {
+          target.status = status;
+        }
+        await idbPutMutation(target);
+        await this.notifyOutboxChanged();
+      }
+      return;
     }
 
     const outbox = await this.getOutboxList();
@@ -281,6 +359,7 @@ class OfflineSyncEngine {
         target.status = status;
       }
       await AsyncStorage.setItem(OUTBOX_STORAGE_KEY, JSON.stringify(outbox));
+      await this.notifyOutboxChanged();
     }
   }
 
@@ -294,16 +373,24 @@ class OfflineSyncEngine {
           getAllSync: (sql: string) => Array<Record<string, unknown>>;
         };
         nativeDb.runSync("DELETE FROM sync_outbox WHERE status = 'COMPLETED'");
+        await this.notifyOutboxChanged();
         return 1;
       } catch {
         // Fall back
       }
     }
 
+    if (this.shouldUseIndexedDB()) {
+      const removed = await idbDeleteCompletedMutations();
+      await this.notifyOutboxChanged();
+      return removed;
+    }
+
     const outbox = await this.getOutboxList();
     const remaining = outbox.filter((m) => m.status !== 'COMPLETED');
     const removedCount = outbox.length - remaining.length;
     await AsyncStorage.setItem(OUTBOX_STORAGE_KEY, JSON.stringify(remaining));
+    await this.notifyOutboxChanged();
     return removedCount;
   }
 
@@ -319,7 +406,11 @@ class OfflineSyncEngine {
         // Fall back
       }
     }
+    if (this.shouldUseIndexedDB()) {
+      await idbClearAllMutations().catch(() => {});
+    }
     await AsyncStorage.removeItem(OUTBOX_STORAGE_KEY);
+    await this.notifyOutboxChanged();
   }
 
   // --------------------------------------------------------------------------
@@ -413,6 +504,11 @@ class OfflineSyncEngine {
       }
     }
 
+    if (this.shouldUseIndexedDB()) {
+      await idbPutCacheEntity(fullKey, entityType, jsonStr);
+      return;
+    }
+
     await AsyncStorage.setItem(fullKey, jsonStr);
   }
 
@@ -437,6 +533,16 @@ class OfflineSyncEngine {
         }
       } catch {
         // Fall back
+      }
+    }
+
+    if (this.shouldUseIndexedDB()) {
+      const idbStored = await idbGetCacheEntity(fullKey);
+      if (!idbStored) return null;
+      try {
+        return JSON.parse(idbStored) as T;
+      } catch {
+        return null;
       }
     }
 

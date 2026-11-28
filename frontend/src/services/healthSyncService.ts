@@ -17,6 +17,7 @@ import type {
 } from '@/src/types/api.types';
 import { ingestionApi } from '@/src/services/api';
 import { readHealthConnectDays } from '@/src/services/healthConnectBridge';
+import { readHealthKitDays } from '@/src/services/healthKitBridge';
 
 export interface RawSleepSample {
   startDate: string; // ISO string
@@ -231,16 +232,53 @@ export async function syncHealthConnectRange(
 }
 
 /**
+ * Reads multi-day health data from iOS Apple HealthKit and batch-ingests it into
+ * the LifeLens backend.
+ */
+export async function syncHealthKitRange(
+  options: {
+    days?: number;
+  } = {}
+): Promise<SyncResultResponse> {
+  const days = options.days ?? 7;
+  const dailyMetrics = await readHealthKitDays(days);
+
+  if (dailyMetrics.length === 0) {
+    throw new Error(
+      `No Apple Health records found for the last ${days} day(s). Ensure Health permissions are granted in Settings → Health → Data Access.`
+    );
+  }
+
+  const payloads = dailyMetrics.map((m) =>
+    normalizeHealthData(m, 'APPLE_HEALTH', 'Apple Health')
+  );
+  return await ingestionApi.ingestHealthBatch({ records: payloads });
+}
+
+/**
  * Main Sync Pipeline: Pulls health metrics from native sensors (or simulation)
  * and transmits them to the LifeLens backend.
  */
 export async function syncHealthMetrics(
   date?: string,
-  forceSimulation = false
+  forceSimulation = false,
+  options?: {
+    platformOverride?: 'ios' | 'android' | 'web';
+    iosSyncFn?: (days: number) => Promise<SyncResultResponse>;
+    androidSyncFn?: (days: number) => Promise<SyncResultResponse>;
+  }
 ): Promise<SyncResultResponse> {
   if (!forceSimulation) {
-    if (getPlatformOS() === 'android') {
-      return await syncHealthConnectRange({ days: 1, googleFitOnly: false });
+    const os = options?.platformOverride ?? getPlatformOS();
+    if (os === 'android') {
+      return options?.androidSyncFn
+        ? await options.androidSyncFn(1)
+        : await syncHealthConnectRange({ days: 1, googleFitOnly: false });
+    }
+    if (os === 'ios') {
+      return options?.iosSyncFn
+        ? await options.iosSyncFn(1)
+        : await syncHealthKitRange({ days: 1 });
     }
     throw new Error(
       'Health sync is unavailable: this build has no HealthKit/Health Connect bridge. Log health metrics manually instead.'

@@ -11,18 +11,36 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
-from app.database import create_db_tables, get_db
-from app.cache.redis_client import REDIS_AVAILABLE, redis_client
+from app.database import create_db_tables, get_db, get_pool_status, verify_alembic_revision
+from app.cache.redis_client import close_redis_client, get_redis_client
 from app.routers import auth, entries, analytics, telemetry, experiments, assistant, ingestion
+from app.utils.logging_config import configure_logging, request_id_ctx
 
 settings = get_settings()
+configure_logging(settings.LOG_LEVEL)
+
+if settings.SENTRY_DSN:
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.fastapi import FastApiIntegration
+
+        sentry_sdk.init(
+            dsn=settings.SENTRY_DSN,
+            environment=settings.ENVIRONMENT,
+            traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
+            integrations=[FastApiIntegration()],
+        )
+    except ImportError:
+        logging.getLogger("lifelens.api").warning(
+            "SENTRY_DSN is set but sentry-sdk is not installed."
+        )
 
 # In-memory sliding window fallback for rate limiting
 _ip_rate_limits: dict[str, list[float]] = defaultdict(list)
 _MAX_STORED_IPS = 10000
 
 
-def _check_rate_limit(client_ip: str, path: str) -> bool:
+async def _check_rate_limit(client_ip: str, path: str) -> bool:
     """Returns True if request is allowed, False if rate-limited."""
     now = time.monotonic()
     # Route specific limits per minute (generous bounds for dev/tests, strict on auth/AI)
@@ -34,7 +52,7 @@ def _check_rate_limit(client_ip: str, path: str) -> bool:
         or path.startswith("/api/auth/verify-email")
         or path.startswith("/api/auth/resend-verification")
     ):
-        max_req = 60
+        max_req = 10
     elif path.startswith("/api/assistant"):
         max_req = 120
     elif path.startswith("/api/ingestion/financial/webhook"):
@@ -46,13 +64,14 @@ def _check_rate_limit(client_ip: str, path: str) -> bool:
     prefix = path.split("/")[2] if len(path.split("/")) > 2 else "root"
     key = f"{client_ip}:{prefix}"
 
-    # Try Redis first if available
-    if REDIS_AVAILABLE and redis_client:
+    # Try async Redis first if available
+    client = await get_redis_client()
+    if client is not None:
         try:
             r_key = f"rl:{key}"
-            current = redis_client.incr(r_key)
+            current = await client.incr(r_key)
             if current == 1:
-                redis_client.expire(r_key, int(window))
+                await client.expire(r_key, int(window))
             return current <= max_req
         except Exception:
             pass
@@ -79,11 +98,19 @@ def _check_rate_limit(client_ip: str, path: str) -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan — runs on startup and shutdown."""
-    # Startup: create tables if they don't exist (dev only)
+    # Startup: create tables in dev, verify Alembic revision in non-dev/non-test
     if settings.ENVIRONMENT == "development":
         await create_db_tables()
+    elif settings.ENVIRONMENT.strip().lower() not in ("testing", "test"):
+        await verify_alembic_revision()
+
+    if settings.ENVIRONMENT.strip().lower() not in ("testing", "test"):
+        import asyncio
+        from app.ml.base import sync_models_from_storage
+        await asyncio.to_thread(sync_models_from_storage)
     yield
     # Shutdown: cleanup
+    await close_redis_client()
 
 
 app = FastAPI(
@@ -106,45 +133,49 @@ async def security_and_limit_middleware(request: Request, call_next):
     """
     request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
     request.state.request_id = request_id
+    ctx_token = request_id_ctx.set(request_id)
 
-    # 1. Enforce payload size limits
-    content_length = request.headers.get("content-length")
-    if content_length:
-        try:
-            length = int(content_length)
-            is_upload = request.url.path.startswith("/api/entries/upload-csv") or "/voice/" in request.url.path
-            max_bytes = 35 * 1024 * 1024 if is_upload else 5 * 1024 * 1024
-            if length > max_bytes:
-                return JSONResponse(
-                    status_code=413,
-                    content={"detail": f"Request body too large. Maximum allowed size is {max_bytes // (1024 * 1024)}MB."},
-                    headers={"X-Request-ID": request_id}
-                )
-        except ValueError:
-            pass
+    try:
+        # 1. Enforce payload size limits
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                length = int(content_length)
+                is_upload = request.url.path.startswith("/api/entries/upload-csv") or "/voice/" in request.url.path
+                max_bytes = 35 * 1024 * 1024 if is_upload else 5 * 1024 * 1024
+                if length > max_bytes:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"detail": f"Request body too large. Maximum allowed size is {max_bytes // (1024 * 1024)}MB."},
+                        headers={"X-Request-ID": request_id}
+                    )
+            except ValueError:
+                pass
 
-    # 2. Enforce Rate Limiting
-    client_ip = request.client.host if request.client else "127.0.0.1"
-    if not _check_rate_limit(client_ip, request.url.path):
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many requests. Please slow down and try again later."},
-            headers={"Retry-After": "60", "X-Request-ID": request_id}
-        )
+        # 2. Enforce Rate Limiting
+        client_ip = request.client.host if request.client else "127.0.0.1"
+        if not await _check_rate_limit(client_ip, request.url.path):
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please slow down and try again later."},
+                headers={"Retry-After": "60", "X-Request-ID": request_id}
+            )
 
-    response: Response = await call_next(request)
+        response: Response = await call_next(request)
 
-    # 3. Attach Defense-In-Depth Security Headers
-    response.headers["X-Request-ID"] = request_id
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
-    if request.url.scheme == "https":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        # 3. Attach Defense-In-Depth Security Headers
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
+        if request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-    return response
+        return response
+    finally:
+        request_id_ctx.reset(ctx_token)
 
 DEFAULT_PRODUCTION_ORIGINS = [
     "https://app.lifelens.ai",
@@ -249,9 +280,10 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         db_status = f"unhealthy: {str(e)}"
 
     redis_status = "disabled"
-    if REDIS_AVAILABLE and redis_client:
+    client = await get_redis_client()
+    if client is not None:
         try:
-            redis_client.ping()
+            await client.ping()
             redis_status = "healthy"
         except Exception:
             redis_status = "unhealthy"
@@ -264,6 +296,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         content={
             "status": "healthy" if is_healthy else "degraded",
             "database": db_status,
+            "pool": get_pool_status(),
             "redis": redis_status,
             "version": settings.API_VERSION,
         },

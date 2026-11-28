@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 def get_date_range(days: int = 30) -> tuple[date, date]:
@@ -13,6 +14,18 @@ def ensure_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
+
+
+def to_user_timezone(value: datetime, tz_name: str | None) -> datetime:
+    """Convert a datetime (naive treated as UTC) into the user's IANA timezone."""
+    utc_dt = ensure_utc(value)
+    if not tz_name or tz_name.strip().upper() == "UTC":
+        return utc_dt
+    try:
+        tz = ZoneInfo(tz_name.strip())
+        return utc_dt.astimezone(tz)
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        return utc_dt
 
 
 def utc_date(value: datetime) -> date:

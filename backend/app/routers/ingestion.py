@@ -79,7 +79,7 @@ async def ingest_health(
     Normalizes sleep intervals and daily totals, updating DailyEntry automatically.
     """
     result = await ingestion_service.ingest_health_data(db, user_id, payload)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return result
 
 
@@ -99,7 +99,7 @@ async def ingest_health_batch(
     from Android Health Connect (including Google Fit synced data).
     """
     result = await ingestion_service.ingest_health_batch(db, user_id, payload)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return result
 
 
@@ -123,7 +123,7 @@ async def ingest_usage(
     Identifies circadian late-night phone usage and updates DailyEntry metrics.
     """
     result = await ingestion_service.ingest_device_usage_data(db, user_id, payload)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return result
 
 
@@ -147,7 +147,7 @@ async def ingest_sms(
     Deduplicates via external_id hash and recalculates DailyEntry.daily_spend.
     """
     result = await ingestion_service.ingest_sms_transactions(db, user_id, payload)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return result
 
 
@@ -170,7 +170,7 @@ async def ingest_statement(
     Parses bank statements (HDFC, SBI, ICICI, Chase, generic CSV) into structured transactions.
     """
     result = await ingestion_service.ingest_statement_data(db, user_id, payload)
-    invalidate_user_cache(user_id)
+    await invalidate_user_cache(user_id)
     return result
 
 
@@ -203,10 +203,11 @@ async def ingest_webhook(
             detail="Target user ID must be provided in webhook payload, header, or query param."
         )
     raw_body = await request.body()
+    client_ip = request.client.host if request.client else "unknown"
     result = await ingestion_service.process_financial_webhook(
-        db, target_user_id, payload, raw_body, x_webhook_signature
+        db, target_user_id, payload, raw_body, x_webhook_signature, client_ip=client_ip
     )
-    invalidate_user_cache(target_user_id)
+    await invalidate_user_cache(target_user_id)
     return result
 
 

@@ -13,7 +13,10 @@
       "infoPlist": {
         "NSHealthShareUsageDescription": "LifeLens syncs your sleep duration, resting heart rate, and step count to identify behavioral correlations.",
         "NSHealthUpdateUsageDescription": "LifeLens logs health metrics into Apple Health to keep your daily routines unified.",
-        "NSMicrophoneUsageDescription": "LifeLens uses the microphone for natural conversational voice interaction."
+        "NSMicrophoneUsageDescription": "LifeLens uses the microphone for natural conversational voice interaction.",
+        "UIBackgroundModes": [
+          "fetch"
+        ]
       }
     },
     "android": {
@@ -57,7 +60,8 @@
       "expo-font",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-secure-store"
+      "expo-secure-store",
+      "react-native-health"
     ],
     "experiments": {
       "typedRoutes": true

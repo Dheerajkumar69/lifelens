@@ -21,6 +21,10 @@ export interface User {
   has_completed_onboarding?: boolean;
   monthly_budget?: number;
   currency?: string;
+  sleep_target_hours?: number;
+  step_goal?: number;
+  daily_reminder_enabled?: boolean;
+  daily_reminder_time?: string;
   created_at: string;
 }
 
@@ -30,6 +34,31 @@ export interface UserSettingsUpdate {
   monthly_budget?: number;
   currency?: string;
   has_completed_onboarding?: boolean;
+  sleep_target_hours?: number;
+  step_goal?: number;
+  daily_reminder_enabled?: boolean;
+  daily_reminder_time?: string;
+}
+
+export interface RegisterExtras {
+  timezone?: string;
+  monthly_budget?: number;
+  currency?: string;
+  sleep_target_hours?: number;
+  step_goal?: number;
+  daily_reminder_enabled?: boolean;
+  daily_reminder_time?: string;
+}
+
+export interface DemoDataSeedResponse {
+  seeded_days: number;
+  total_days: number;
+  message: string;
+}
+
+export interface DemoDataClearResponse {
+  deleted_entries: number;
+  message: string;
 }
 
 // ── Daily Entries ────────────────────────────────────────────────────────────
