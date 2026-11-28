@@ -14,6 +14,7 @@ Exposes:
 
 import asyncio
 import json
+import logging
 import re
 from typing import Optional, List
 from fastapi import APIRouter, Depends, Query, status, HTTPException, File, UploadFile, Form
@@ -161,8 +162,13 @@ async def chat_stream_endpoint(
 
             # Emit done
             yield f"event: done\ndata: {json.dumps({'id': str(result['id']), 'session_id': str(result['session_id'])})}\n\n"
-        except Exception as e:
-            yield f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n"
+        except Exception:
+            logging.getLogger("lifelens.assistant").exception("SSE chat stream failed for user_id=%s", user_id)
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+            yield f"event: error\ndata: {json.dumps({'error': 'An error occurred while generating the response. Please try again.'})}\n\n"
         finally:
             if not task.done():
                 task.cancel()

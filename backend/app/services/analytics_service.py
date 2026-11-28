@@ -25,14 +25,31 @@ async def compute_and_store_features(
     """
     uid = uuid.UUID(user_id)
 
-    # Load all entries for this user
+    # Load at most 31 entries up to entry_date (sufficient for 30d rolling + 7d rolling + lag1)
+    # with column projection to avoid transferring unused text/metadata columns.
     stmt = (
-        select(DailyEntry)
-        .where(DailyEntry.user_id == uid)
-        .order_by(DailyEntry.date.asc())
+        select(
+            DailyEntry.user_id,
+            DailyEntry.date,
+            DailyEntry.sleep_hours,
+            DailyEntry.sleep_quality,
+            DailyEntry.screen_time_hours,
+            DailyEntry.social_media_hours,
+            DailyEntry.steps,
+            DailyEntry.active_minutes,
+            DailyEntry.calories_burned,
+            DailyEntry.deep_work_hours,
+            DailyEntry.tasks_completed,
+            DailyEntry.daily_spend,
+            DailyEntry.mood_score,
+            DailyEntry.energy_level,
+        )
+        .where(and_(DailyEntry.user_id == uid, DailyEntry.date <= entry_date))
+        .order_by(DailyEntry.date.desc())
+        .limit(31)
     )
     result = await db.execute(stmt)
-    entries = result.scalars().all()
+    entries = list(reversed(result.all()))
 
     if not entries:
         return None

@@ -101,6 +101,39 @@ def decode_refresh_token(token: str) -> dict:
     return payload
 
 
+async def consume_refresh_jti(jti: str, ttl_seconds: int) -> bool:
+    """
+    Atomically mark a refresh token JTI as consumed/revoked.
+    Returns True if this caller was the first to consume it, False if already revoked.
+    Prevents concurrent refresh-token replay races.
+    """
+    from app.cache.redis_client import get_redis_client
+
+    ttl = max(int(ttl_seconds), 1)
+    client = await get_redis_client()
+    if client is not None:
+        try:
+            acquired = await client.set(f"revoked_refresh:{jti}", "1", ex=ttl, nx=True)
+            return bool(acquired)
+        except Exception:
+            pass
+
+    now = time.monotonic()
+    expired = [k for k, exp in _mem_revoked_refresh.items() if exp < now]
+    for k in expired:
+        _mem_revoked_refresh.pop(k, None)
+
+    existing_exp = _mem_revoked_refresh.get(jti)
+    if existing_exp is not None and existing_exp >= now:
+        return False
+
+    if len(_mem_revoked_refresh) >= _MAX_MEM_REVOKED_REFRESH:
+        oldest = min(_mem_revoked_refresh, key=lambda k: _mem_revoked_refresh[k])
+        _mem_revoked_refresh.pop(oldest, None)
+    _mem_revoked_refresh[jti] = now + ttl
+    return True
+
+
 async def revoke_refresh_jti(jti: str, ttl_seconds: int) -> None:
     """Mark a refresh token JTI as revoked for its remaining lifetime."""
     from app.cache.redis_client import get_redis_client

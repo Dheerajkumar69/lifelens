@@ -6,6 +6,7 @@ and natural language briefing synthesis for daily mornings and weekly retrospect
 """
 
 from __future__ import annotations
+import asyncio
 import json
 import uuid
 from datetime import date, datetime, timedelta
@@ -616,12 +617,23 @@ class BriefingService:
         if DailyEntry is not None and select is not None and db is not None:
             try:
                 stmt = (
-                    select(DailyEntry)
+                    select(
+                        DailyEntry.date,
+                        DailyEntry.sleep_hours,
+                        DailyEntry.sleep_quality,
+                        DailyEntry.steps,
+                        DailyEntry.deep_work_hours,
+                        DailyEntry.screen_time_hours,
+                        DailyEntry.social_media_hours,
+                        DailyEntry.daily_spend,
+                        DailyEntry.mood_score,
+                        DailyEntry.energy_level,
+                    )
                     .where(DailyEntry.user_id == uid)
                     .order_by(DailyEntry.date.asc())
                 )
                 res = await db.execute(stmt)
-                rows = res.scalars().all()
+                rows = res.all()
                 for r in rows:
                     entries_data.append({
                         "date": r.date.isoformat(),
@@ -639,5 +651,7 @@ class BriefingService:
             except Exception:
                 pass
 
-        return find_dynamic_correlations(entries_data, min_sample_size=min_sample_size)
+        return await asyncio.to_thread(
+            find_dynamic_correlations, entries_data, min_sample_size=min_sample_size
+        )
 

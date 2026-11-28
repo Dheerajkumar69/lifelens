@@ -431,7 +431,7 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
   };
 
   const getConnector = (type: string) => connectors.find((c) => c.connector_type === type);
-  const isEnabled = (type: string) => getConnector(type)?.is_enabled ?? true;
+  const isEnabled = (type: string) => getConnector(type)?.is_enabled ?? false;
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={onClose}>

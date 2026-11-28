@@ -8,6 +8,7 @@ and end-to-end voice conversational interactions with telemetry tools.
 
 from __future__ import annotations
 import base64
+import logging
 from typing import Optional, Any
 
 try:
@@ -33,7 +34,6 @@ from app.config import get_settings
 from app.ai.voice_utils import (
     clean_text_for_speech,
     validate_audio_file,
-    generate_synthesized_wav,
     SUPPORTED_AUDIO_EXTENSIONS,
 )
 from app.schemas.voice import (
@@ -42,6 +42,8 @@ from app.schemas.voice import (
     VoiceChatResponse,
 )
 from app.services import assistant_service
+
+logger = logging.getLogger("lifelens.ai.voice")
 
 
 async def transcribe_audio(
@@ -110,9 +112,9 @@ async def transcribe_audio(
                         duration_seconds=round(duration, 2),
                         confidence=0.95,
                     )
-        except Exception:
-            # Fall through to Gemini or local fallback
-            pass
+        except Exception as exc:
+            # Fall through to Gemini or error
+            logger.warning("OpenAI Whisper STT failed: %s", type(exc).__name__)
 
     # 2. Attempt Gemini Multimodal Audio if key is configured and httpx available
     if settings.GEMINI_API_KEY and httpx is not None:
@@ -124,7 +126,7 @@ async def transcribe_audio(
                 )
                 gemini_url = (
                     f"https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"{settings.LLM_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+                    f"{settings.LLM_MODEL}:generateContent"
                 )
                 payload = {
                     "contents": [
@@ -149,7 +151,11 @@ async def transcribe_audio(
                         "temperature": 0.0,
                     },
                 }
-                resp = await client.post(gemini_url, json=payload)
+                resp = await client.post(
+                    gemini_url,
+                    params={"key": settings.GEMINI_API_KEY},
+                    json=payload,
+                )
                 if resp.status_code == 200:
                     data = resp.json()
                     candidates = data.get("candidates", [])
@@ -164,8 +170,8 @@ async def transcribe_audio(
                                     duration_seconds=round(max(1.0, len(file_bytes) / 32000.0), 2),
                                     confidence=0.92,
                                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Gemini STT failed: %s", type(exc).__name__)
 
     # 3. No silent hardcoded fallback: all configured STT providers failed or were unreachable
     raise HTTPException(
@@ -226,8 +232,8 @@ async def synthesize_speech(
                         tts_available=True,
                         unavailable_reason=None,
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Gemini STT failed: %s", type(exc).__name__)
 
     # 2. No silent WAV fallback: report TTS unavailability explicitly
     return VoiceSynthesizeResponse(

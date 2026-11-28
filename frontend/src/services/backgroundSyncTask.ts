@@ -50,7 +50,7 @@ export interface TaskManagerDriver {
 function getTaskManager(): TaskManagerDriver | null {
   if (!isNativePlatform()) return null;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+     
     return require('expo-task-manager') as TaskManagerDriver;
   } catch {
     return null;
@@ -60,7 +60,7 @@ function getTaskManager(): TaskManagerDriver | null {
 function getBackgroundFetch(): BackgroundFetchDriver | null {
   if (!isNativePlatform()) return null;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+     
     return require('expo-background-fetch') as BackgroundFetchDriver;
   } catch {
     return null;

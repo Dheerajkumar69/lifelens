@@ -179,6 +179,24 @@ class TestSection8DemoDataAndPersonalizedInsights:
         assert load2.json()["seeded_days"] == 0
         assert load2.json()["total_days"] == 35
 
+        # Analytics endpoints must succeed and return valid mapped enum types & ML outputs
+        dash_res = await client.get("/api/analytics/dashboard", headers=headers)
+        assert dash_res.status_code == 200, dash_res.text
+        assert dash_res.json()["days_tracked"] == 35
+
+        ins_res = await client.get("/api/analytics/insights", headers=headers)
+        assert ins_res.status_code == 200, ins_res.text
+        for item in ins_res.json():
+            assert item["insight_type"] in {"CORRELATION", "ANOMALY", "TREND", "PREDICTION"}
+
+        cluster_res = await client.get("/api/analytics/clusters", headers=headers)
+        assert cluster_res.status_code == 200, cluster_res.text
+        assert cluster_res.json() is not None
+
+        pred_res = await client.get("/api/analytics/prediction/tomorrow", headers=headers)
+        assert pred_res.status_code == 200, pred_res.text
+        assert pred_res.json() is not None
+
         # Clear removes seeded entries
         clear_res = await client.delete("/api/auth/demo-data", headers=headers)
         assert clear_res.status_code == 200

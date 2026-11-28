@@ -27,11 +27,14 @@ export const voiceApi = {
   transcribe: async (audioFile: AudioFileInput): Promise<VoiceTranscribeResponse> => {
     const formData = new FormData();
     formData.append('file', audioFile as unknown as Blob);
-    return apiUpload<VoiceTranscribeResponse>('/api/assistant/voice/transcribe', formData);
+    return apiUpload<VoiceTranscribeResponse>('/api/assistant/voice/transcribe', formData, 35000);
   },
 
   synthesize: async (data: VoiceSynthesizeRequest): Promise<VoiceSynthesizeResponse> => {
-    return apiPost<VoiceSynthesizeResponse>('/api/assistant/voice/synthesize', data);
+    return apiPost<VoiceSynthesizeResponse>('/api/assistant/voice/synthesize', data, false, {
+      timeoutMs: 30000,
+      skipOfflineQueue: true,
+    });
   },
 
   chat: async (
@@ -45,16 +48,21 @@ export const voiceApi = {
     if (sessionId) formData.append('session_id', sessionId);
     formData.append('voice', voice);
     formData.append('speed', String(speed));
-    return apiUpload<VoiceChatResponse>('/api/assistant/voice/chat', formData);
+    return apiUpload<VoiceChatResponse>('/api/assistant/voice/chat', formData, 35000);
   },
 };
 
 export const assistantApi = {
   sendMessage: async (message: string, sessionId?: string | null): Promise<ChatMessage> => {
-    return apiPost('/api/assistant/chat', {
-      message,
-      session_id: sessionId ?? null,
-    });
+    return apiPost(
+      '/api/assistant/chat',
+      {
+        message,
+        session_id: sessionId ?? null,
+      },
+      false,
+      { timeoutMs: 30000, skipOfflineQueue: true }
+    );
   },
 
   streamMessage: async (
@@ -190,7 +198,8 @@ export const assistantApi = {
   },
 
   getGeminiStatus: async (): Promise<{
-    configured: boolean;
+    is_configured: boolean;
+    api_key_status?: string;
     provider: string;
     model: string;
     status: string;

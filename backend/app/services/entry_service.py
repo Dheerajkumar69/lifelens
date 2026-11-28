@@ -6,6 +6,7 @@ from typing import Optional
 
 import pandas as pd
 from sqlalchemy import select, and_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status, UploadFile
 
@@ -65,7 +66,14 @@ async def create_entry(
         notes=data.notes,
     )
     db.add(entry)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"An entry for {data.date} already exists."
+        )
     return entry
 
 

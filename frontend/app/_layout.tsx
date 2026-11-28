@@ -8,7 +8,6 @@ import 'react-native-reanimated';
 
 import { authEvents } from '@/src/services/authEvents';
 import { offlineSyncService } from '@/src/services/offlineSyncService';
-import { syncOfflineMutations } from '@/src/services/api';
 import { registerBackgroundSyncTask } from '@/src/services/backgroundSyncTask';
 
 export { ErrorBoundary } from 'expo-router';
@@ -54,9 +53,11 @@ function RootLayoutNav() {
 
     // 2. Automatically drain offline outbox mutations upon network reconnection
     const unsubscribeReconnect = offlineSyncService.onReconnect(() => {
-      syncOfflineMutations().catch((err) => {
-        console.warn('[OfflineSync] Automatic reconnection reconciliation error:', err);
-      });
+      import('@/src/services/api')
+        .then(({ syncOfflineMutations }) => syncOfflineMutations())
+        .catch((err) => {
+          console.warn('[OfflineSync] Automatic reconnection reconciliation error:', err);
+        });
     });
 
     // 3. Listen for global HTTP 401/403 session expiration

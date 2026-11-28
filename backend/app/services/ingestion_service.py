@@ -73,7 +73,7 @@ async def get_or_create_connectors(db: AsyncSession, user_id: str) -> list[DataC
                 user_id=uid,
                 connector_type=c_type,
                 status=DataConnectorStatus.DISCONNECTED.value,
-                is_enabled=True,
+                is_enabled=False,
                 sync_frequency_minutes=360,
                 total_records_synced=0,
             )
@@ -290,6 +290,14 @@ async def ingest_health_data(
     ``sleep_hours`` because their durations are derived from timestamps.
     """
     uid = _to_uuid(user_id)
+    from app.models.user import User
+    user_exists = await db.execute(select(User.id).where(User.id == uid))
+    if user_exists.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target user not found.",
+        )
+
     synced_at = datetime.now(timezone.utc)
     source_type, entries_updated, stored_intervals, dedup_intervals = await _apply_health_record(
         db, uid, payload
@@ -327,6 +335,14 @@ async def ingest_health_batch(
     from Android Health Connect / Google Fit) in a single transaction.
     """
     uid = _to_uuid(user_id)
+    from app.models.user import User
+    user_exists = await db.execute(select(User.id).where(User.id == uid))
+    if user_exists.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target user not found.",
+        )
+
     synced_at = datetime.now(timezone.utc)
     total_entries = 0
     total_intervals = 0
@@ -383,6 +399,14 @@ async def ingest_device_usage_data(
     Deduplicates sessions, identifies circadian late-night screen time, and updates DailyEntry.
     """
     uid = _to_uuid(user_id)
+    from app.models.user import User
+    user_exists = await db.execute(select(User.id).where(User.id == uid))
+    if user_exists.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target user not found.",
+        )
+
     synced_at = datetime.now(timezone.utc)
     ingested_count = 0
     dedup_count = 0
@@ -515,6 +539,14 @@ async def ingest_sms_transactions(
     financial_transactions, and recalculates DailyEntry.daily_spend for all affected dates.
     """
     uid = _to_uuid(user_id)
+    from app.models.user import User
+    user_exists = await db.execute(select(User.id).where(User.id == uid))
+    if user_exists.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target user not found.",
+        )
+
     synced_at = datetime.now(timezone.utc)
     ingested_count = 0
     dedup_count = 0
@@ -815,6 +847,14 @@ async def process_financial_webhook(
         )
 
     uid = _to_uuid(user_id)
+    from app.models.user import User
+    user_exists = await db.execute(select(User.id).where(User.id == uid))
+    if user_exists.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target user not found.",
+        )
+
     synced_at = datetime.now(timezone.utc)
     ingested_count = 0
     dedup_count = 0
@@ -922,7 +962,11 @@ async def process_financial_webhook(
         status=SyncLogStatus.SUCCESS.value,
         records_ingested=ingested_count,
         records_deduplicated=dedup_count,
-        details_json=f'{{"event_type":"{payload.event_type}","institution":"{payload.institution}","received":{len(payload.transactions)}}}',
+        details_json=json.dumps({
+            "event_type": payload.event_type,
+            "institution": payload.institution,
+            "received": len(payload.transactions),
+        }),
     )
     db.add(log)
     await db.commit()

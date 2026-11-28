@@ -58,7 +58,7 @@ export const SMS_PERMISSION_RATIONALE = {
 function getPermissionsAndroidDriver(): PermissionsAndroidDriver | null {
   if (getPlatformOS() !== 'android') return null;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+     
     const rn = require('react-native');
     const pa = rn?.PermissionsAndroid;
     if (pa && typeof pa.check === 'function' && typeof pa.request === 'function') {

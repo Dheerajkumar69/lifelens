@@ -385,3 +385,57 @@ def test_insight_enums_and_severity_ordering_match_postgres_schema():
         .compile(dialect=postgresql.dialect())
     )
     assert "CAST(insights.severity AS VARCHAR)" in sql
+
+
+@pytest.mark.asyncio
+async def test_sleep_insights_use_hours_not_score_and_connectors_default_disabled(
+    client: AsyncClient, auth_headers: dict, db
+):
+    # 1. Connectors created on first fetch must not be is_enabled=True while DISCONNECTED
+    conn_res = await client.get("/api/ingestion/connectors", headers=auth_headers)
+    assert conn_res.status_code == 200
+    for c in conn_res.json():
+        if c["status"] == "DISCONNECTED":
+            assert c["is_enabled"] is False, f"{c['connector_type']} is DISCONNECTED but is_enabled=True"
+
+    # 2. Seed 10 days with varying sleep_hours (7.0-8.0h) so sleep_score std is >2,
+    # while sleep_hours std is < 0.6h -> must NEVER emit ±14.2h sleep std insight.
+    from datetime import date, timedelta
+    today = date.today()
+    for i in range(10):
+        d = (today - timedelta(days=9 - i)).isoformat()
+        res = await client.post(
+            "/api/entries/",
+            headers=auth_headers,
+            json={
+                "date": d,
+                "sleep_hours": 7.0 + (i % 2) * 0.5,
+                "sleep_quality": 4 if i % 2 == 0 else 2,
+                "steps": 8500,
+                "screen_time_hours": 3.0,
+                "deep_work_hours": 4.0,
+                "daily_spend": 200.0,
+            },
+        )
+        assert res.status_code == 201
+
+    from app.tasks.ml_tasks import run_pipeline_with_session
+    me = (await client.get("/api/auth/me", headers=auth_headers)).json()
+    await run_pipeline_with_session(db, me["id"], today.isoformat())
+    await db.commit()
+
+    ins_res = await client.get("/api/analytics/insights", headers=auth_headers)
+    assert ins_res.status_code == 200
+    for item in ins_res.json():
+        assert "Irregular Sleep Schedule" not in item["title"], item["message"]
+
+    # 3. Updating step_goal via PATCH /api/auth/settings refreshes stored insights
+    upd_res = await client.patch(
+        "/api/auth/settings",
+        headers=auth_headers,
+        json={"step_goal": 9000},
+    )
+    assert upd_res.status_code == 200
+    ins_after = (await client.get("/api/analytics/insights", headers=auth_headers)).json()
+    for item in ins_after:
+        assert "8,000-step goal" not in item["message"], item["message"]

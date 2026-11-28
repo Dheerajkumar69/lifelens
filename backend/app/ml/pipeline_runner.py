@@ -194,8 +194,8 @@ def run_pipeline(
         insight_data = {
             'sleep_hours':           float(row.get('sleep_hours', 0)),
             'sleep_score':           float(row.get('sleep_score', 0)),
-            'sleep_7d_avg':          float(row.get('sleep_7d_avg', 8)),
-            'sleep_7d_std':          float(row.get('sleep_7d_std', 0)),
+            'sleep_7d_avg':          float(row.get('sleep_hours_7d_avg', row.get('sleep_hours', 8))),
+            'sleep_7d_std':          float(row.get('sleep_hours_7d_std', 0)),
             'screen_time_hours':     float(row.get('screen_time_hours', 0)),
             'social_media_hours':    row.get('social_media_hours'),
             'steps':                 int(row.get('steps', 0)),

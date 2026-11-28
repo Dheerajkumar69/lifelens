@@ -75,196 +75,204 @@ def run_full_pipeline(self, user_id: str, entry_date_str: str):
 
 
 async def _async_full_pipeline(user_id: str, entry_date_str: str):
-    """Core async ML pipeline logic."""
-    uid         = uuid.UUID(user_id)
-    entry_date  = date.fromisoformat(entry_date_str)
-
+    """Core async ML pipeline logic with its own DB session."""
     async with AsyncSessionLocal() as db:
-        # ── Load all entries ──────────────────────────────────────────────
-        stmt    = select(DailyEntry).where(DailyEntry.user_id == uid).order_by(DailyEntry.date.asc())
-        result  = await db.execute(stmt)
-        entries = result.scalars().all()
-
-        if not entries:
-            return
-
-        # Convert to DataFrame
-        records = [_entry_to_dict(e) for e in entries]
-        df_raw  = pd.DataFrame(records)
-        df      = engineer_features(df_raw)
-
-        has_enough = validate_min_data(df)
-        today_row  = df[df['date'] == pd.Timestamp(entry_date).date()]
-        if today_row.empty:
-            return
-
-        # ── Life Score (already computed by request, just ensure up-to-date) ─
-        row        = today_row.iloc[0]
-        life_data  = compute_life_score(
-            sleep_score=float(row.get('sleep_score', 0)),
-            productivity_score=float(row.get('productivity_score', 0)),
-            activity_index=float(row.get('activity_index', 0)),
-            finance_score=float(row.get('finance_score', 0)),
-            mood_score=row.get('mood_score'),
-        )
-
-        # ── Get or create EngineeredFeatures row ─────────────────────────
-        feat_stmt  = select(EngineeredFeatures).where(
-            and_(EngineeredFeatures.user_id == uid, EngineeredFeatures.date == entry_date)
-        )
-        feat_result = await db.execute(feat_stmt)
-        feat_obj    = feat_result.scalar_one_or_none()
-
-        if feat_obj is None:
-            feat_obj = EngineeredFeatures(user_id=uid, date=entry_date)
-            db.add(feat_obj)
-
-        # Write base features
-        _write_features_to_obj(feat_obj, row, life_data)
-
-        # ── Clustering ───────────────────────────────────────────────────
-        if has_enough:
-            needs_retrain = _should_retrain(user_id, 'kmeans')
-            if needs_retrain or not cluster_model_exists(user_id):
-                metrics = train_clustering_pipeline(df, user_id)
-                await _save_model_metadata(db, uid, 'kmeans', len(df), metrics)
-
-            if cluster_model_exists(user_id):
-                cluster_id, cluster_name = predict_cluster(today_row, user_id)
-                feat_obj.cluster_label = cluster_id
-                feat_obj.cluster_name  = cluster_name
-
-        # ── Regression ───────────────────────────────────────────────────
-        if has_enough:
-            needs_retrain = _should_retrain(user_id, 'rf_regressor')
-            if needs_retrain or not rf_model_exists(user_id):
-                metrics = train_regression_pipeline(df, user_id)
-                await _save_model_metadata(db, uid, 'rf_regressor', len(df), metrics)
-
-            if rf_model_exists(user_id):
-                pred = predict_tomorrow(today_row, user_id)
-                if pred:
-                    feat_obj.predicted_productivity  = pred.get('predicted_productivity')
-                    feat_obj.pred_confidence_lower   = pred.get('confidence_interval', {}).get('lower')
-                    feat_obj.pred_confidence_upper   = pred.get('confidence_interval', {}).get('upper')
-
-        # ── Anomaly Detection ────────────────────────────────────────────
-        if has_enough:
-            needs_retrain = _should_retrain(user_id, 'isolation_forest')
-            if needs_retrain or not anomaly_model_exists(user_id):
-                metrics = train_anomaly_detector(df, user_id)
-                await _save_model_metadata(db, uid, 'isolation_forest', len(df), metrics)
-
-            if anomaly_model_exists(user_id):
-                anomaly_result = detect_anomaly(today_row, user_id, df)
-                feat_obj.anomaly_score             = anomaly_result.get('anomaly_score')
-                feat_obj.is_anomaly                = anomaly_result.get('is_anomaly', False)
-                feat_obj.anomaly_details           = anomaly_result.get('feature_deviations') or {}
-                feat_obj.primary_anomaly_feature   = anomaly_result.get('primary_anomaly_feature')
-
-        feat_obj.computed_at = datetime.now(timezone.utc)
-
-        from app.models.user import User
-        user_goals_res = await db.execute(
-            select(User.sleep_target_hours, User.step_goal, User.monthly_budget).where(User.id == uid)
-        )
-        user_goals_row = user_goals_res.first()
-        sleep_target_hours = float(user_goals_row[0]) if user_goals_row and user_goals_row[0] else 8.0
-        step_goal = int(user_goals_row[1]) if user_goals_row and user_goals_row[1] else 8000
-        monthly_budget = float(user_goals_row[2]) if user_goals_row and user_goals_row[2] else 35000.0
-
-        # ── Build insight engine input dict ──────────────────────────────
-        insight_data = {
-            'sleep_hours':           float(row.get('sleep_hours', 0)),
-            'sleep_score':           float(row.get('sleep_score', 0)),
-            'sleep_7d_avg':          float(row.get('sleep_7d_avg', sleep_target_hours)),
-            'sleep_7d_std':          float(row.get('sleep_7d_std', 0)),
-            'screen_time_hours':     float(row.get('screen_time_hours', 0)),
-            'social_media_hours':    row.get('social_media_hours'),
-            'steps':                 int(row.get('steps', 0)),
-            'steps_7d_avg':          float(row.get('steps_7d_avg', step_goal)),
-            'deep_work_hours':       float(row.get('deep_work_hours', 0)),
-            'productivity_score':    float(row.get('productivity_score', 0)),
-            'productivity_7d_avg':   float(row.get('productivity_7d_avg', 50)),
-            'productivity_score_lag1': row.get('productivity_score_lag1'),
-            'spend_ratio':           float(row.get('spend_ratio', 1.0)),
-            'daily_spend':           float(row.get('daily_spend', 0)),
-            'mood_score':            row.get('mood_score'),
-            'mood_score_lag1':       row.get('mood_score_lag1'),
-            'energy_level':          row.get('energy_level'),
-            'distraction_level':     float(row.get('distraction_level', 0)),
-            'distraction_7d_avg':    float(row.get('distraction_7d_avg', 0)),
-            'is_anomaly':            feat_obj.is_anomaly or False,
-            'anomaly_score':         feat_obj.anomaly_score or 0,
-            'primary_anomaly_feature': feat_obj.primary_anomaly_feature,
-            'days_tracked':          len(df),
-            'sleep_target_hours':    sleep_target_hours,
-            'step_goal':             step_goal,
-            'monthly_budget':        monthly_budget,
-        }
-
-        # ── Run Insight Engine ────────────────────────────────────────────
-        insight_results = run_insight_engine(insight_data)
-
-        # Persist insights (delete today's first to avoid dupes)
-        from sqlalchemy import delete as sa_delete
-        await db.execute(
-            sa_delete(Insight).where(
-                and_(Insight.user_id == uid, Insight.date == entry_date)
-            )
-        )
-        await db.flush()
-
-        # Persist ARIMA trend forecast results to MLModelMetadata
-        if has_enough:
-            try:
-                from app.ml.trend import run_all_trend_forecasts
-                trend_results = run_all_trend_forecasts(df)
-                if trend_results:
-                    await _save_model_metadata(db, uid, 'arima', len(df), trend_results)
-            except Exception as e:
-                import logging
-                logging.getLogger(__name__).warning(f'ARIMA forecast failed: {e}')
-
-        seen_insight_keys: set[tuple[InsightTypeEnum, str]] = set()
-        for ins in insight_results:
-            # FIX: map all InsightTypes to correct InsightTypeEnum values
-            insight_type_map = {
-                InsightType.SLEEP:        InsightTypeEnum.TREND,
-                InsightType.DIGITAL:      InsightTypeEnum.TREND,
-                InsightType.HEALTH:       InsightTypeEnum.TREND,
-                InsightType.PRODUCTIVITY: InsightTypeEnum.TREND,
-                InsightType.FINANCE:      InsightTypeEnum.TREND,
-                InsightType.CORRELATION:  InsightTypeEnum.CORRELATION,
-                InsightType.ANOMALY:      InsightTypeEnum.ANOMALY,
-                InsightType.TREND:        InsightTypeEnum.TREND,
-                InsightType.PREDICTION:   InsightTypeEnum.PREDICTION,
-            }
-            severity_map = {
-                Severity.INFO:     SeverityEnum.INFO,
-                Severity.WARNING:  SeverityEnum.WARNING,
-                Severity.CRITICAL: SeverityEnum.CRITICAL,
-            }
-            mapped_type = insight_type_map.get(ins.insight_type, InsightTypeEnum.TREND)
-            dedup_key = (mapped_type, ins.title)
-            if dedup_key in seen_insight_keys:
-                continue
-            seen_insight_keys.add(dedup_key)
-            new_insight = Insight(
-                user_id      = uid,
-                date         = entry_date,
-                insight_type = mapped_type,
-                severity     = severity_map[ins.severity],
-                title        = ins.title,
-                message      = ins.message,
-                data_payload = ins.data_payload,
-            )
-            db.add(new_insight)
-
+        await run_pipeline_with_session(db, user_id, entry_date_str)
         await db.commit()
 
     # Invalidate Redis cache
     await invalidate_user_cache(user_id)
+
+
+async def run_pipeline_with_session(
+    db, user_id: str, entry_date_str: str
+) -> None:
+    """Run the full ML pipeline (clustering, RF, anomaly, ARIMA, insights) using an active session."""
+    uid = uuid.UUID(str(user_id))
+    entry_date = date.fromisoformat(entry_date_str)
+
+    # ── Load all entries ──────────────────────────────────────────────
+    stmt = select(DailyEntry).where(DailyEntry.user_id == uid).order_by(DailyEntry.date.asc())
+    result = await db.execute(stmt)
+    entries = result.scalars().all()
+
+    if not entries:
+        return
+
+    # Convert to DataFrame
+    records = [_entry_to_dict(e) for e in entries]
+    df_raw = pd.DataFrame(records)
+    df = engineer_features(df_raw)
+
+    has_enough = validate_min_data(df)
+    today_row = df[df['date'] == pd.Timestamp(entry_date).date()]
+    if today_row.empty:
+        return
+
+    # ── Life Score (already computed by request, just ensure up-to-date) ─
+    row = today_row.iloc[0]
+    life_data = compute_life_score(
+        sleep_score=float(row.get('sleep_score', 0)),
+        productivity_score=float(row.get('productivity_score', 0)),
+        activity_index=float(row.get('activity_index', 0)),
+        finance_score=float(row.get('finance_score', 0)),
+        mood_score=row.get('mood_score'),
+    )
+
+    # ── Get or create EngineeredFeatures row ─────────────────────────
+    feat_stmt = select(EngineeredFeatures).where(
+        and_(EngineeredFeatures.user_id == uid, EngineeredFeatures.date == entry_date)
+    )
+    feat_result = await db.execute(feat_stmt)
+    feat_obj = feat_result.scalar_one_or_none()
+
+    if feat_obj is None:
+        feat_obj = EngineeredFeatures(user_id=uid, date=entry_date)
+        db.add(feat_obj)
+
+    # Write base features
+    _write_features_to_obj(feat_obj, row, life_data)
+
+    # ── Clustering ───────────────────────────────────────────────────
+    if has_enough:
+        needs_retrain = _should_retrain(user_id, 'kmeans')
+        if needs_retrain or not cluster_model_exists(user_id):
+            metrics = train_clustering_pipeline(df, user_id)
+            await _save_model_metadata(db, uid, 'kmeans', len(df), metrics)
+
+        if cluster_model_exists(user_id):
+            cluster_id, cluster_name = predict_cluster(today_row, user_id)
+            feat_obj.cluster_label = cluster_id
+            feat_obj.cluster_name = cluster_name
+
+    # ── Regression ───────────────────────────────────────────────────
+    if has_enough:
+        needs_retrain = _should_retrain(user_id, 'rf_regressor')
+        if needs_retrain or not rf_model_exists(user_id):
+            metrics = train_regression_pipeline(df, user_id)
+            await _save_model_metadata(db, uid, 'rf_regressor', len(df), metrics)
+
+        if rf_model_exists(user_id):
+            pred = predict_tomorrow(today_row, user_id)
+            if pred:
+                feat_obj.predicted_productivity = pred.get('predicted_productivity')
+                feat_obj.pred_confidence_lower = pred.get('confidence_interval', {}).get('lower')
+                feat_obj.pred_confidence_upper = pred.get('confidence_interval', {}).get('upper')
+
+    # ── Anomaly Detection ────────────────────────────────────────────
+    if has_enough:
+        needs_retrain = _should_retrain(user_id, 'isolation_forest')
+        if needs_retrain or not anomaly_model_exists(user_id):
+            metrics = train_anomaly_detector(df, user_id)
+            await _save_model_metadata(db, uid, 'isolation_forest', len(df), metrics)
+
+        if anomaly_model_exists(user_id):
+            anomaly_result = detect_anomaly(today_row, user_id, df)
+            feat_obj.anomaly_score = anomaly_result.get('anomaly_score')
+            feat_obj.is_anomaly = anomaly_result.get('is_anomaly', False)
+            feat_obj.anomaly_details = anomaly_result.get('feature_deviations') or {}
+            feat_obj.primary_anomaly_feature = anomaly_result.get('primary_anomaly_feature')
+
+    feat_obj.computed_at = datetime.now(timezone.utc)
+
+    from app.models.user import User
+    user_goals_res = await db.execute(
+        select(User.sleep_target_hours, User.step_goal, User.monthly_budget).where(User.id == uid)
+    )
+    user_goals_row = user_goals_res.first()
+    sleep_target_hours = float(user_goals_row[0]) if user_goals_row and user_goals_row[0] else 8.0
+    step_goal = int(user_goals_row[1]) if user_goals_row and user_goals_row[1] else 8000
+    monthly_budget = float(user_goals_row[2]) if user_goals_row and user_goals_row[2] else 35000.0
+
+    # ── Build insight engine input dict ──────────────────────────────
+    insight_data = {
+        'sleep_hours': float(row.get('sleep_hours', 0)),
+        'sleep_score': float(row.get('sleep_score', 0)),
+        'sleep_7d_avg': float(row.get('sleep_hours_7d_avg', row.get('sleep_hours', sleep_target_hours))),
+        'sleep_7d_std': float(row.get('sleep_hours_7d_std', 0)),
+        'screen_time_hours': float(row.get('screen_time_hours', 0)),
+        'social_media_hours': row.get('social_media_hours'),
+        'steps': int(row.get('steps', 0)),
+        'steps_7d_avg': float(row.get('steps_7d_avg', step_goal)),
+        'deep_work_hours': float(row.get('deep_work_hours', 0)),
+        'productivity_score': float(row.get('productivity_score', 0)),
+        'productivity_7d_avg': float(row.get('productivity_7d_avg', 50)),
+        'productivity_score_lag1': row.get('productivity_score_lag1'),
+        'spend_ratio': float(row.get('spend_ratio', 1.0)),
+        'daily_spend': float(row.get('daily_spend', 0)),
+        'mood_score': row.get('mood_score'),
+        'mood_score_lag1': row.get('mood_score_lag1'),
+        'energy_level': row.get('energy_level'),
+        'distraction_level': float(row.get('distraction_level', 0)),
+        'distraction_7d_avg': float(row.get('distraction_7d_avg', 0)),
+        'is_anomaly': feat_obj.is_anomaly or False,
+        'anomaly_score': feat_obj.anomaly_score or 0,
+        'primary_anomaly_feature': feat_obj.primary_anomaly_feature,
+        'days_tracked': len(df),
+        'sleep_target_hours': sleep_target_hours,
+        'step_goal': step_goal,
+        'monthly_budget': monthly_budget,
+    }
+
+    # ── Run Insight Engine ────────────────────────────────────────────
+    insight_results = run_insight_engine(insight_data)
+
+    # Persist insights (delete today's first to avoid dupes)
+    from sqlalchemy import delete as sa_delete
+    await db.execute(
+        sa_delete(Insight).where(
+            and_(Insight.user_id == uid, Insight.date == entry_date)
+        )
+    )
+    await db.flush()
+
+    # Persist ARIMA trend forecast results to MLModelMetadata
+    if has_enough:
+        try:
+            from app.ml.trend import run_all_trend_forecasts
+            trend_results = run_all_trend_forecasts(df)
+            if trend_results:
+                await _save_model_metadata(db, uid, 'arima', len(df), trend_results)
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning(f'ARIMA forecast failed: {e}')
+
+    insight_type_map = {
+        InsightType.SLEEP: InsightTypeEnum.TREND,
+        InsightType.DIGITAL: InsightTypeEnum.TREND,
+        InsightType.HEALTH: InsightTypeEnum.TREND,
+        InsightType.PRODUCTIVITY: InsightTypeEnum.TREND,
+        InsightType.FINANCE: InsightTypeEnum.TREND,
+        InsightType.CORRELATION: InsightTypeEnum.CORRELATION,
+        InsightType.ANOMALY: InsightTypeEnum.ANOMALY,
+        InsightType.TREND: InsightTypeEnum.TREND,
+        InsightType.PREDICTION: InsightTypeEnum.PREDICTION,
+    }
+    severity_map = {
+        Severity.INFO: SeverityEnum.INFO,
+        Severity.WARNING: SeverityEnum.WARNING,
+        Severity.CRITICAL: SeverityEnum.CRITICAL,
+    }
+
+    seen_insight_keys: set[tuple[InsightTypeEnum, str]] = set()
+    for ins in insight_results:
+        mapped_type = insight_type_map.get(ins.insight_type, InsightTypeEnum.TREND)
+        dedup_key = (mapped_type, ins.title)
+        if dedup_key in seen_insight_keys:
+            continue
+        seen_insight_keys.add(dedup_key)
+        new_insight = Insight(
+            user_id=uid,
+            date=entry_date,
+            insight_type=mapped_type,
+            severity=severity_map[ins.severity],
+            title=ins.title,
+            message=ins.message,
+            data_payload=ins.data_payload,
+        )
+        db.add(new_insight)
+
+    await db.flush()
 
 
 # ---------------------------------------------------------------------------

@@ -115,7 +115,7 @@ export async function requestMicrophonePermission(): Promise<PermissionRequestRe
   }
 
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+     
     const { Audio } = require('expo-av');
     const res = await Audio.requestPermissionsAsync();
     if (res?.granted) {

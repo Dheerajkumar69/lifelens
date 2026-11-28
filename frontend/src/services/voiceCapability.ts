@@ -16,7 +16,7 @@ export interface VoiceRecordingCapability {
 
 function detectExpoGo(): boolean {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+     
     const Constants = require('expo-constants')?.default ?? require('expo-constants');
     return Constants?.executionEnvironment === 'storeClient';
   } catch {
@@ -67,7 +67,7 @@ export function evaluateVoiceRecordingCapability(overrides?: {
   let hasNative = overrides?.hasNativeAudio;
   if (hasNative === undefined) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
+       
       hasNative = Boolean(require('expo-av')?.Audio);
     } catch {
       hasNative = false;

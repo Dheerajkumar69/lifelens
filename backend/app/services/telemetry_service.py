@@ -144,8 +144,13 @@ async def create_transactions_batch(
     for d in affected_dates:
         await _rollup_daily_spend(db, uid, d)
     await db.commit()
-    for r in records:
-        await db.refresh(r)
+    if records:
+        ids = [r.id for r in records]
+        refreshed = await db.execute(
+            select(FinancialTransaction).where(FinancialTransaction.id.in_(ids))
+        )
+        by_id = {obj.id: obj for obj in refreshed.scalars().all()}
+        records = [by_id.get(r.id, r) for r in records]
     return records
 
 
@@ -453,8 +458,12 @@ async def create_app_usage_batch(
         for d in affected_dates:
             await _rollup_app_usage(db, uid, d)
         await db.commit()
-        for r in records:
-            await db.refresh(r)
+        ids = [r.id for r in records]
+        refreshed = await db.execute(
+            select(AppUsageSession).where(AppUsageSession.id.in_(ids))
+        )
+        by_id = {obj.id: obj for obj in refreshed.scalars().all()}
+        records = [by_id.get(r.id, r) for r in records]
     return records
 
 
@@ -1128,8 +1137,13 @@ async def create_sleep_intervals_batch(
 
     if records or rolled_up:
         await db.commit()
-    for r in records:
-        await db.refresh(r)
+    if records:
+        ids = [r.id for r in records]
+        refreshed = await db.execute(
+            select(SleepInterval).where(SleepInterval.id.in_(ids))
+        )
+        by_id = {obj.id: obj for obj in refreshed.scalars().all()}
+        records = [by_id.get(r.id, r) for r in records]
     return records
 
 

@@ -1,4 +1,3 @@
-import json
 import pytest
 from datetime import date
 

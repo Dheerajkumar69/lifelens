@@ -92,7 +92,7 @@ const DEFAULT_READ_PERMISSIONS = [
 function getNativeHealthKit(): AppleHealthKitDriver | null {
   if (getPlatformOS() !== 'ios') return null;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+     
     const mod = require('react-native-health');
     const kit = mod?.default ?? mod;
     if (kit && typeof kit.initHealthKit === 'function') {

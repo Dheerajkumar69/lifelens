@@ -1,3 +1,4 @@
+import asyncio
 import html
 import uuid
 from datetime import date, timedelta
@@ -23,7 +24,6 @@ from app.schemas.analytics import (
 from app.services.briefing_service import BriefingService
 from app.ml.insight_engine import generate_daily_summary
 from app.ml.feature_engineering import get_data_maturity
-import pandas as pd
 from app.cache.redis_client import get_cached, set_cached
 from app.utils.security import get_current_user
 
@@ -111,11 +111,30 @@ async def get_dashboard(
     daily_summary_obj = None
     if today_features:
         try:
+            # Compute 7-day sleep_hours mean/std from DailyEntry (EngineeredFeatures.sleep_7d_* are sleep_score 0-100)
+            sleep_hrs_res = await db.execute(
+                select(DailyEntry.sleep_hours)
+                .where(and_(DailyEntry.user_id == uid, DailyEntry.date <= ref_date))
+                .order_by(DailyEntry.date.desc())
+                .limit(7)
+            )
+            recent_sleep_hrs = [float(r[0]) for r in sleep_hrs_res.all() if r[0] is not None]
+            if recent_sleep_hrs:
+                sleep_hrs_avg = sum(recent_sleep_hrs) / len(recent_sleep_hrs)
+                if len(recent_sleep_hrs) >= 2:
+                    mean = sleep_hrs_avg
+                    sleep_hrs_std = (sum((x - mean) ** 2 for x in recent_sleep_hrs) / (len(recent_sleep_hrs) - 1)) ** 0.5
+                else:
+                    sleep_hrs_std = 0.0
+            else:
+                sleep_hrs_avg = 8.0
+                sleep_hrs_std = 0.0
+
             # Reconstruct insight_data for summary generation
             insight_data_for_summary = {
                 'sleep_score':        float(today_features.sleep_score or 0),
-                'sleep_7d_avg':       float(today_features.sleep_7d_avg or 8),
-                'sleep_7d_std':       float(today_features.sleep_7d_std or 0),
+                'sleep_7d_avg':       sleep_hrs_avg,
+                'sleep_7d_std':       sleep_hrs_std,
                 'steps_7d_avg':       float(today_features.steps_7d_avg or 8000),
                 'productivity_score': float(today_features.productivity_score or 0),
                 'productivity_7d_avg':float(today_features.productivity_7d_avg or 50),
@@ -230,7 +249,16 @@ async def get_life_score_history(
     start = date.today() - timedelta(days=days)
 
     stmt = (
-        select(EngineeredFeatures)
+        select(
+            EngineeredFeatures.date,
+            EngineeredFeatures.life_score,
+            EngineeredFeatures.sleep_score,
+            EngineeredFeatures.productivity_score,
+            EngineeredFeatures.life_score_health,
+            EngineeredFeatures.life_score_finance,
+            EngineeredFeatures.cluster_name,
+            EngineeredFeatures.is_anomaly,
+        )
         .where(and_(
             EngineeredFeatures.user_id == uid,
             EngineeredFeatures.date >= start,
@@ -238,7 +266,7 @@ async def get_life_score_history(
         .order_by(EngineeredFeatures.date.asc())
     )
     result = await db.execute(stmt)
-    features = result.scalars().all()
+    features = result.all()
 
     history = [
         LifeScoreHistoryPoint(
@@ -399,41 +427,57 @@ async def get_clusters(
     uid = uuid.UUID(user_id)
 
     stmt = (
-        select(EngineeredFeatures)
+        select(
+            EngineeredFeatures.cluster_label,
+            EngineeredFeatures.cluster_name,
+            func.count().label("day_count"),
+            func.avg(EngineeredFeatures.sleep_score).label("avg_sleep_score"),
+            func.avg(EngineeredFeatures.distraction_level).label("avg_distraction_level"),
+            func.avg(EngineeredFeatures.activity_index).label("avg_activity_index"),
+            func.avg(EngineeredFeatures.productivity_score).label("avg_productivity_score"),
+            func.avg(EngineeredFeatures.spend_ratio).label("avg_spend_ratio"),
+        )
         .where(and_(
             EngineeredFeatures.user_id == uid,
             EngineeredFeatures.cluster_label.isnot(None),
         ))
+        .group_by(EngineeredFeatures.cluster_label, EngineeredFeatures.cluster_name)
     )
     result = await db.execute(stmt)
-    features = result.scalars().all()
+    rows = result.all()
 
-    if not features:
+    if not rows:
         return None
 
-    # Aggregate cluster data
-    cluster_counts: dict = {}
-    cluster_features: dict = {}
-    total = len(features)
-
-    for f in features:
-        name = f.cluster_name or f"Cluster {f.cluster_label}"
-        if name not in cluster_counts:
-            cluster_counts[name] = 0
-            cluster_features[name] = {
-                "sleep_score": [], "distraction_level": [],
-                "activity_index": [], "productivity_score": [], "spend_ratio": []
-            }
-        cluster_counts[name] += 1
-        for key in cluster_features[name]:
-            val = getattr(f, key, None)
-            if val is not None:
-                cluster_features[name][key].append(val)
-
+    total = sum(r.day_count for r in rows)
     clusters = []
     radar_data = []
-    for name, count in cluster_counts.items():
-        avg_feats = {k: round(sum(v) / len(v), 2) if v else 0 for k, v in cluster_features[name].items()}
+    # Merge rows that share the same resolved display name (preserves prior behavior)
+    merged: dict[str, dict] = {}
+    for r in rows:
+        name = r.cluster_name or f"Cluster {r.cluster_label}"
+        count = int(r.day_count)
+        avg_feats = {
+            "sleep_score": round(float(r.avg_sleep_score), 2) if r.avg_sleep_score is not None else 0,
+            "distraction_level": round(float(r.avg_distraction_level), 2) if r.avg_distraction_level is not None else 0,
+            "activity_index": round(float(r.avg_activity_index), 2) if r.avg_activity_index is not None else 0,
+            "productivity_score": round(float(r.avg_productivity_score), 2) if r.avg_productivity_score is not None else 0,
+            "spend_ratio": round(float(r.avg_spend_ratio), 2) if r.avg_spend_ratio is not None else 0,
+        }
+        if name not in merged:
+            merged[name] = {"count": count, "avg_features": avg_feats}
+        else:
+            prev_c = merged[name]["count"]
+            new_c = prev_c + count
+            for k in avg_feats:
+                merged[name]["avg_features"][k] = round(
+                    (merged[name]["avg_features"][k] * prev_c + avg_feats[k] * count) / new_c, 2
+                )
+            merged[name]["count"] = new_c
+
+    for name, info in merged.items():
+        count = info["count"]
+        avg_feats = info["avg_features"]
         clusters.append({
             "cluster_name": name,
             "day_count": count,
@@ -499,36 +543,53 @@ async def get_correlations(
     uid = uuid.UUID(user_id)
     from sqlalchemy import select as sa_select
     from app.models.daily_entry import DailyEntry as DE
-    from app.ml.correlation import analyse_correlations
 
-    stmt = sa_select(DE).where(DE.user_id == uid).order_by(DE.date.asc())
+    # Project only the columns used by CORRELATION_PAIRS (avoids loading notes/metadata)
+    stmt = (
+        sa_select(
+            DE.sleep_hours,
+            DE.screen_time_hours,
+            DE.steps,
+            DE.deep_work_hours,
+            DE.tasks_completed,
+            DE.daily_spend,
+            DE.mood_score,
+        )
+        .where(DE.user_id == uid)
+        .order_by(DE.date.asc())
+    )
     result = await db.execute(stmt)
-    entries = result.scalars().all()
+    entries = result.all()
 
     if len(entries) < 30:
         return []
 
-    # Vectorized column dictionary conversion
-    records = {
-        'user_id':           [str(e.user_id) for e in entries],
-        'date':              [e.date for e in entries],
-        'sleep_hours':       [float(e.sleep_hours) for e in entries],
-        'sleep_quality':     [int(e.sleep_quality) for e in entries],
-        'screen_time_hours': [float(e.screen_time_hours) for e in entries],
-        'steps':             [int(e.steps) for e in entries],
-        'deep_work_hours':   [float(e.deep_work_hours) for e in entries],
-        'daily_spend':       [float(e.daily_spend) for e in entries],
-        'mood_score':        [e.mood_score for e in entries],
-        'energy_level':      [e.energy_level for e in entries],
-        'social_media_hours':[float(e.social_media_hours) if e.social_media_hours is not None else None for e in entries],
-        'active_minutes':    [e.active_minutes for e in entries],
-        'tasks_completed':   [e.tasks_completed for e in entries],
-    }
-    raw_df = pd.DataFrame(records)
-    from app.ml.feature_engineering import engineer_features
-    df = engineer_features(raw_df)
+    def _compute_correlations_sync(rows):
+        import numpy as np
+        import pandas as pd
+        from app.ml.correlation import analyse_correlations
 
-    findings = analyse_correlations(df)
+        deep_work = np.array([float(e.deep_work_hours) for e in rows], dtype=np.float64)
+        prod_base = np.minimum(deep_work / 8.0, 1.0) * 90.0
+        tasks = np.array(
+            [float(e.tasks_completed) if e.tasks_completed is not None else np.nan for e in rows],
+            dtype=np.float64,
+        )
+        prod_bonus = np.where(np.isnan(tasks), 0.0, np.minimum(tasks / 10.0, 1.0) * 10.0)
+        productivity_score = np.round(np.minimum(prod_base + prod_bonus, 100.0), 2)
+
+        df = pd.DataFrame({
+            'sleep_hours':        [float(e.sleep_hours) for e in rows],
+            'screen_time_hours':  [float(e.screen_time_hours) for e in rows],
+            'steps':              [int(e.steps) for e in rows],
+            'deep_work_hours':    deep_work,
+            'daily_spend':        [float(e.daily_spend) for e in rows],
+            'mood_score':         [e.mood_score for e in rows],
+            'productivity_score': productivity_score,
+        })
+        return analyse_correlations(df)
+
+    findings = await asyncio.to_thread(_compute_correlations_sync, entries)
     response = [
         CorrelationResponse(
             feature_a=f['feature_a'], feature_b=f['feature_b'],
@@ -569,11 +630,16 @@ async def get_risk_forecasts(
       - Budget Overrun Forecaster (EOM projection & velocity)
       - Circadian Drift Detector (Bedtime variance & phase shift)
     """
+    cache_key = f"risk_forecasts:{user_id}:{target_date or 'today'}"
+    cached = await get_cached(cache_key)
+    if cached:
+        return CompositeRiskForecastResponse(**cached)
+
     uid = uuid.UUID(user_id)
     forecast = await BriefingService.get_composite_risk_forecasts(
         db=db, user_id=uid, target_date=target_date
     )
-    return CompositeRiskForecastResponse(
+    response = CompositeRiskForecastResponse(
         date=forecast.date,
         workout_skip=forecast.workout_skip.__dict__,
         budget_overrun=forecast.budget_overrun.__dict__,
@@ -581,6 +647,8 @@ async def get_risk_forecasts(
         overall_risk_score=forecast.overall_risk_score,
         key_vulnerability_summary=forecast.key_vulnerability_summary,
     )
+    await set_cached(cache_key, response.model_dump(), ttl=1800)
+    return response
 
 
 @router.get("/briefing/morning", response_model=DailyMorningBriefingResponse)
@@ -596,11 +664,18 @@ async def get_morning_briefing(
       - Behavioral risk alerts with concrete micro-actions
       - Today's active experiment challenge
     """
+    cache_key = f"briefing_morning:{user_id}:{target_date or 'today'}"
+    cached = await get_cached(cache_key)
+    if cached:
+        return DailyMorningBriefingResponse(**cached)
+
     uid = uuid.UUID(user_id)
     briefing = await BriefingService.get_or_create_morning_briefing(
         db=db, user_id=uid, target_date=target_date
     )
-    return DailyMorningBriefingResponse(**briefing)
+    response = DailyMorningBriefingResponse(**briefing)
+    await set_cached(cache_key, response.model_dump(), ttl=3600)
+    return response
 
 
 @router.get("/briefing/weekly", response_model=WeeklyReviewStoryResponse)
@@ -617,11 +692,18 @@ async def get_weekly_review(
       - Next week's scientific experiment recommendation
       - Printable/shareable HTML export card
     """
+    cache_key = f"briefing_weekly:{user_id}:{target_date or 'today'}"
+    cached = await get_cached(cache_key)
+    if cached:
+        return WeeklyReviewStoryResponse(**cached)
+
     uid = uuid.UUID(user_id)
     story = await BriefingService.get_or_create_weekly_review(
         db=db, user_id=uid, target_date=target_date
     )
-    return WeeklyReviewStoryResponse(**story)
+    response = WeeklyReviewStoryResponse(**story)
+    await set_cached(cache_key, response.model_dump(), ttl=3600)
+    return response
 
 
 @router.get("/correlations/dynamic", response_model=list[DynamicCorrelationResponse])
@@ -636,11 +718,16 @@ async def get_dynamic_correlations(
       - Pearson r, two-tailed p-value, Fisher z confidence intervals
       - Epistemic qualifiers strictly distinguishing correlation vs causation
     """
+    cache_key = f"dynamic_correlations:{user_id}:{min_sample_size}"
+    cached = await get_cached(cache_key)
+    if cached:
+        return cached
+
     uid = uuid.UUID(user_id)
     findings = await BriefingService.get_dynamic_correlations(
         db=db, user_id=uid, min_sample_size=min_sample_size
     )
-    return [
+    response = [
         DynamicCorrelationResponse(
             feature_a=f.feature_a,
             feature_b=f.feature_b,
@@ -660,6 +747,8 @@ async def get_dynamic_correlations(
         )
         for f in findings
     ]
+    await set_cached(cache_key, [r.model_dump() for r in response], ttl=43200)
+    return response
 
 
 @router.get("/briefing/export")

@@ -183,7 +183,8 @@ async def main():
     print("   🤖 Running ML pipeline (K-Means, RF, IsolationForest, ARIMA)…")
     try:
         from app.tasks.ml_tasks import _async_full_pipeline
-        await _async_full_pipeline(user_id, str(today))
+        target_date = all_entries[-1].date if all_entries else today
+        await _async_full_pipeline(user_id, str(target_date))
         print("   ✅ ML pipeline complete")
     except Exception as e:
         print(f"   ⚠️  ML pipeline error (non-fatal): {e}")
@@ -191,7 +192,7 @@ async def main():
     print()
     print("🎉 Seed complete!")
     print(f"   Login with:  {DEMO_EMAIL} / {DEMO_PASSWORD}")
-    print("   Frontend:    http://localhost:5173")
+    print("   Frontend:    http://localhost:8081")
     print("   API Docs:    http://localhost:8000/docs")
 
 

@@ -1,9 +1,10 @@
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, UploadFile, File, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, UploadFile, File, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_db
 from app.utils.db_route import CommitRoute
 from app.schemas.entry import (
@@ -55,6 +56,7 @@ async def upload_csv(
 @router.post("/", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def submit_entry(
     data: DailyEntryCreate,
+    background_tasks: BackgroundTasks,
     user_id: str = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -62,7 +64,7 @@ async def submit_entry(
     Submit a new daily entry.
     1. Creates entry in DB.
     2. Synchronously computes features + Life Score (so dashboard renders immediately).
-    3. Fires async Celery task for full ML pipeline (clustering, RF, anomaly, insights).
+    3. Fires async Celery task (or FastAPI background task fallback) for full ML pipeline.
     """
     entry = await create_entry(db, user_id, data)
 
@@ -72,13 +74,20 @@ async def submit_entry(
     except Exception as e:
         logger.warning(f"Sync feature computation failed for {data.date}: {e}")
 
-    # Async: full ML pipeline — runs in Celery worker if broker is available
+    # Async: full ML pipeline — runs in Celery worker if broker is available,
+    # otherwise falls back to FastAPI BackgroundTasks in non-test environments.
+    dispatched = False
     if await get_redis_client():
         try:
             from app.tasks.ml_tasks import run_full_pipeline
             run_full_pipeline.apply_async(args=[user_id, str(data.date)], retry=False)
+            dispatched = True
         except Exception as e:
             logger.info(f"Celery task not dispatched: {e}")
+
+    if not dispatched and get_settings().ENVIRONMENT.strip().lower() not in ("testing", "test"):
+        from app.tasks.ml_tasks import _async_full_pipeline
+        background_tasks.add_task(_async_full_pipeline, user_id, str(data.date))
 
     await invalidate_user_cache(user_id)
     return {"entry_id": str(entry.id), "message": "Entry submitted successfully."}

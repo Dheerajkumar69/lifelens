@@ -9,6 +9,7 @@ All fixes applied per audit:
   - productivity_score_lag1 added
 """
 
+import numpy as np
 import pandas as pd
 from typing import Optional
 
@@ -149,58 +150,68 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
         if col not in df.columns:
             df[col] = None
 
-    # ── Base feature computation ──────────────────────────────────────────────
-    df['sleep_score'] = df.apply(
-        lambda r: compute_sleep_score(float(r['sleep_hours']), int(r['sleep_quality'])),
-        axis=1
+    # ── Base feature computation (vectorized NumPy, zero row-wise apply) ──────
+    sleep_hours_arr = pd.to_numeric(df['sleep_hours'], errors='coerce').fillna(0.0).to_numpy(dtype=np.float64)
+    sleep_quality_arr = pd.to_numeric(df['sleep_quality'], errors='coerce').fillna(0.0).to_numpy(dtype=np.float64)
+    df['sleep_score'] = np.round(
+        np.minimum(sleep_hours_arr / 8.0, 1.0) * (sleep_quality_arr / 5.0) * 100.0,
+        2,
     )
 
-    df['distraction_level'] = df['screen_time_hours'].astype(float).apply(
-        compute_distraction_level
-    )
+    screen_time_arr = pd.to_numeric(df['screen_time_hours'], errors='coerce').fillna(0.0).to_numpy(dtype=np.float64)
+    df['distraction_level'] = np.round(np.minimum(screen_time_arr / 6.0, 1.0), 4)
 
-    df['activity_index'] = df.apply(
-        lambda r: compute_activity_index(
-            int(r['steps']),
-            # FIX: convert to int only when not NaN, preserve None otherwise
-            int(r['active_minutes']) if pd.notna(r['active_minutes']) else None
-        ),
-        axis=1
+    steps_arr = pd.to_numeric(df['steps'], errors='coerce').fillna(0.0).to_numpy(dtype=np.float64)
+    act_base = np.minimum(steps_arr / 10000.0, 1.0)
+    active_min_series = pd.to_numeric(df['active_minutes'], errors='coerce')
+    act_bonus = np.where(
+        active_min_series.notna().to_numpy(),
+        np.minimum(active_min_series.fillna(0.0).to_numpy(dtype=np.float64) / 60.0, 0.1),
+        0.0,
     )
+    df['activity_index'] = np.round(np.minimum(act_base + act_bonus, 1.0), 4)
 
-    df['productivity_score'] = df.apply(
-        lambda r: compute_productivity_score(
-            float(r['deep_work_hours']),
-            int(r['tasks_completed']) if pd.notna(r['tasks_completed']) else None
-        ),
-        axis=1
+    deep_work_arr = pd.to_numeric(df['deep_work_hours'], errors='coerce').fillna(0.0).to_numpy(dtype=np.float64)
+    prod_base = np.minimum(deep_work_arr / 8.0, 1.0) * 90.0
+    tasks_series = pd.to_numeric(df['tasks_completed'], errors='coerce')
+    prod_bonus = np.where(
+        tasks_series.notna().to_numpy(),
+        np.minimum(tasks_series.fillna(0.0).to_numpy(dtype=np.float64) / 10.0, 1.0) * 10.0,
+        0.0,
     )
+    df['productivity_score'] = np.round(np.minimum(prod_base + prod_bonus, 100.0), 2)
 
     # Finance: 30-day rolling average of PAST spend (shift(1) avoids look-ahead)
+    daily_spend_s = df['daily_spend'].astype(float)
     df['spend_30d_avg'] = (
-        df['daily_spend'].astype(float)
+        daily_spend_s
         .rolling(window=30, min_periods=1)
         .mean()
         .shift(1)
-        # FIX: fillna with expanding mean up to current row (not global mean)
-        # Use bfill then 0 to prevent look-ahead bias from global .mean()
     )
     # For first row where shift gives NaN, use the day's own spend as baseline
-    df['spend_30d_avg'] = df['spend_30d_avg'].fillna(df['daily_spend'].astype(float))
+    df['spend_30d_avg'] = df['spend_30d_avg'].fillna(daily_spend_s)
 
-    df['spend_ratio'] = df.apply(
-        lambda r: compute_spend_ratio(float(r['daily_spend']), float(r['spend_30d_avg'])),
-        axis=1
-    )
-    df['finance_score'] = df.apply(
-        lambda r: compute_finance_score(float(r['daily_spend']), float(r['spend_30d_avg'])),
-        axis=1
+    spend_arr = daily_spend_s.to_numpy(dtype=np.float64)
+    avg_arr = df['spend_30d_avg'].to_numpy(dtype=np.float64)
+    safe_avg = np.where(avg_arr > 0.0, avg_arr, 1.0)
+    ratio_arr = np.where(avg_arr <= 0.0, 1.0, spend_arr / safe_avg)
+    df['spend_ratio'] = np.round(ratio_arr, 4)
+    df['finance_score'] = np.round(
+        np.where(
+            (avg_arr <= 0.0) | (spend_arr <= avg_arr),
+            100.0,
+            np.minimum(100.0, np.maximum(0.0, 100.0 - (ratio_arr - 1.0) * 50.0)),
+        ),
+        2,
     )
 
     # ── Rolling features (7-day window, min 3 periods) ────────────────────────
     rolling_configs = [
         ('sleep_score',       'sleep_7d_avg',        'mean'),
         ('sleep_score',       'sleep_7d_std',         'std'),
+        ('sleep_hours',       'sleep_hours_7d_avg',  'mean'),
+        ('sleep_hours',       'sleep_hours_7d_std',   'std'),
         ('productivity_score','productivity_7d_avg',  'mean'),
         ('distraction_level', 'distraction_7d_avg',   'mean'),
         ('steps',             'steps_7d_avg',          'mean'),

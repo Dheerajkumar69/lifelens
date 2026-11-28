@@ -20,7 +20,8 @@ import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import { CONFIG } from '@/src/config';
-import { entriesApi } from '@/src/services/api';
+import { authApi, entriesApi } from '@/src/services/api';
+import { getCurrencySymbol } from '@/src/utils/currency';
 import type { DailyEntry, DailyEntryCreate } from '@/src/types/api.types';
 import { calculateEstimatedLifeScore } from '@/src/utils/lifeScore';
 import {
@@ -106,12 +107,19 @@ export default function NewEntryScreen() {
   const [conflictVisible, setConflictVisible] = useState(false);
   const [pendingPayload, setPendingPayload] = useState<DailyEntryCreate | null>(null);
   const [successInfo, setSuccessInfo] = useState<{ mode: 'created' | 'updated'; score: number } | null>(null);
+  const [userCurrency, setUserCurrency] = useState<string>('INR');
 
   const successScale = useRef(new Animated.Value(0.7)).current;
   const successOpacity = useRef(new Animated.Value(0)).current;
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    authApi
+      .me()
+      .then((u) => {
+        if (u?.currency) setUserCurrency(u.currency);
+      })
+      .catch(() => {});
     return () => {
       if (redirectTimerRef.current) {
         clearTimeout(redirectTimerRef.current);
@@ -299,6 +307,7 @@ export default function NewEntryScreen() {
         clearTimeout(redirectTimerRef.current);
       }
       redirectTimerRef.current = setTimeout(() => {
+        setSuccessInfo(null);
         router.replace('/(tabs)/home');
       }, 1500);
     },
@@ -724,6 +733,7 @@ export default function NewEntryScreen() {
               max={5000}
               step={5.0}
               isCurrency
+              currencySymbol={getCurrencySymbol(userCurrency)}
               onChange={setDailySpend}
               error={fieldErrors.daily_spend}
             />
@@ -867,7 +877,15 @@ export default function NewEntryScreen() {
       </Modal>
 
       {/* Animated Success Confirmation Overlay */}
-      <Modal visible={successInfo !== null} transparent animationType="none">
+      <Modal
+        visible={successInfo !== null}
+        transparent
+        animationType="none"
+        onRequestClose={() => {
+          if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+          setSuccessInfo(null);
+        }}
+      >
         <View style={styles.modalOverlay}>
           <Animated.View
             style={[
@@ -892,6 +910,7 @@ export default function NewEntryScreen() {
               style={styles.successActionBtn}
               onPress={() => {
                 if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+                setSuccessInfo(null);
                 router.replace('/(tabs)/home');
               }}
               accessibilityRole="button"

@@ -16,8 +16,8 @@ from app.utils.security import (
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
+    consume_refresh_jti,
     revoke_refresh_jti,
-    is_refresh_jti_revoked,
 )
 from app.utils.login_lockout import login_lockout
 from app.utils.password_policy import validate_password_policy
@@ -51,8 +51,9 @@ def _issue_token_pair(user: User) -> TokenResponse:
 
 async def register_user(db: AsyncSession, data: UserRegister) -> TokenResponse:
     """Register a new user. Raises 409 if email already exists."""
+    normalized_email = str(data.email).strip().lower()
     # Check if email already exists
-    stmt = select(User).where(User.email == data.email)
+    stmt = select(User).where(User.email == normalized_email)
     result = await db.execute(stmt)
     existing_user = result.scalar_one_or_none()
 
@@ -64,7 +65,7 @@ async def register_user(db: AsyncSession, data: UserRegister) -> TokenResponse:
 
     # Create user (token_version defaults to 0)
     user = User(
-        email=data.email,
+        email=normalized_email,
         password_hash=hash_password(data.password),
         full_name=data.full_name,
         timezone=(data.timezone.strip() if data.timezone else "UTC"),
@@ -101,7 +102,8 @@ async def register_user(db: AsyncSession, data: UserRegister) -> TokenResponse:
 
 async def authenticate_user(db: AsyncSession, email: str, password: str) -> TokenResponse:
     """Authenticate a user by email and password. Enforces per-account lockout and raises 401/423 on failure."""
-    remaining_lock = await login_lockout.check_locked(email)
+    normalized_email = (email or "").strip().lower()
+    remaining_lock = await login_lockout.check_locked(normalized_email)
     if remaining_lock is not None:
         minutes = max(1, (remaining_lock + 59) // 60)
         raise HTTPException(
@@ -110,12 +112,12 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> Toke
             headers={"Retry-After": str(remaining_lock)},
         )
 
-    stmt = select(User).where(User.email == email)
+    stmt = select(User).where(User.email == normalized_email)
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
 
     if not user or not verify_password(password, user.password_hash):
-        _, lock_seconds = await login_lockout.record_failure(email)
+        _, lock_seconds = await login_lockout.record_failure(normalized_email)
         if lock_seconds is not None:
             lock_minutes = max(1, (lock_seconds + 59) // 60)
             if user:
@@ -145,7 +147,7 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> Toke
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    await login_lockout.reset(email)
+    await login_lockout.reset(normalized_email)
     # Embed current token_version so tokens can be invalidated on password change (P7)
     return _issue_token_pair(user)
 
@@ -165,9 +167,6 @@ async def refresh_user_session(db: AsyncSession, refresh_token: str) -> TokenRes
     jti = payload["jti"]
     token_ver = payload.get("ver", 0)
 
-    if await is_refresh_jti_revoked(jti):
-        raise credentials_exception
-
     try:
         user_uuid = uuid.UUID(user_id)
     except ValueError:
@@ -182,10 +181,11 @@ async def refresh_user_session(db: AsyncSession, refresh_token: str) -> TokenRes
     if (user.token_version or 0) != token_ver:
         raise credentials_exception
 
-    # Rotate: revoke the consumed refresh token JTI for its remaining TTL
+    # Atomically consume/revoke the refresh token JTI before minting a new pair
     exp = payload.get("exp")
     remaining_ttl = int(exp - time.time()) if isinstance(exp, (int, float)) else settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
-    await revoke_refresh_jti(jti, remaining_ttl)
+    if not await consume_refresh_jti(jti, remaining_ttl):
+        raise credentials_exception
 
     return _issue_token_pair(user)
 
@@ -328,7 +328,32 @@ async def update_user_settings(
     if data.daily_reminder_time is not None:
         user.daily_reminder_time = data.daily_reminder_time.strip()
 
+    goals_changed = (
+        data.sleep_target_hours is not None
+        or data.step_goal is not None
+        or data.monthly_budget is not None
+    )
+
     await db.commit()
     await db.refresh(user)
+
+    if goals_changed:
+        try:
+            from app.models.daily_entry import DailyEntry
+            from app.tasks.ml_tasks import run_pipeline_with_session
+            latest_entry_res = await db.execute(
+                select(DailyEntry.date)
+                .where(DailyEntry.user_id == user.id)
+                .order_by(DailyEntry.date.desc())
+                .limit(1)
+            )
+            latest_date = latest_entry_res.scalar_one_or_none()
+            if latest_date is not None:
+                await run_pipeline_with_session(db, str(user.id), str(latest_date))
+                await db.commit()
+        except Exception as exc:
+            await db.rollback()
+            logger.warning("Failed to refresh insights after goal update for user_id=%s: %s", user.id, exc)
+
     await invalidate_user_cache(str(user.id))
     return user

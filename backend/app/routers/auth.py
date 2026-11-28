@@ -227,7 +227,7 @@ async def forgot_password(
     Dev mode: returns the token directly in the response body.
     Production: would send an email instead.
     """
-    stmt = select(User).where(User.email == body.email)
+    stmt = select(User).where(User.email == str(body.email).strip().lower())
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
 
@@ -263,19 +263,19 @@ async def reset_password(
     P6: Consumes the token from Redis (one-time use, 15-min expiry).
     P7: Also bumps token_version to invalidate all existing sessions.
     """
-    user_id = await reset_token_store.consume(body.token)
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired reset token. Please request a new one.",
-        )
-
     try:
         validate_password_policy(body.new_password)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
+        )
+
+    user_id = await reset_token_store.consume(body.token)
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token. Please request a new one.",
         )
 
     stmt = select(User).where(User.id == uuid.UUID(user_id))

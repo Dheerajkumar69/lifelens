@@ -49,6 +49,11 @@ class UserRegister(BaseModel):
     daily_reminder_enabled: bool | None = None
     daily_reminder_time: str | None = Field(None, max_length=5)
 
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
+
     @field_validator("password")
     @classmethod
     def check_password_policy(cls, v: str) -> str:
@@ -69,6 +74,11 @@ class UserLogin(BaseModel):
     """Request body for user login (used with OAuth2PasswordRequestForm too)."""
     email: EmailStr
     password: str
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
 
 
 class UserResponse(BaseModel):

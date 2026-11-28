@@ -299,13 +299,22 @@ export async function apiGetText(path: string): Promise<string> {
   return res.text();
 }
 
-export async function apiPost<T>(path: string, body: unknown, formEncoded = false): Promise<T> {
+export async function apiPost<T>(
+  path: string,
+  body: unknown,
+  formEncoded = false,
+  options?: { timeoutMs?: number; skipOfflineQueue?: boolean }
+): Promise<T> {
   const isAuth = path.startsWith('/api/auth');
-  if (!isAuth && !offlineSyncService.isOnline()) {
+  const skipOffline = options?.skipOfflineQueue ?? (isAuth || path.startsWith('/api/assistant'));
+  if (!skipOffline && !offlineSyncService.isOnline()) {
     const queued = await offlineSyncService.enqueueMutation(path, 'POST', body, _currentUserId);
     return { queued: true, mutationId: queued.id, optimistic: true } as unknown as T;
   }
   try {
+    const fetchOpts: { extraHeaders?: Record<string, string>; omitContentType?: boolean; timeoutMs?: number } = formEncoded
+      ? { extraHeaders: { 'Content-Type': 'application/x-www-form-urlencoded' }, omitContentType: true, timeoutMs: options?.timeoutMs }
+      : { timeoutMs: options?.timeoutMs };
     const res = await fetchWithAuthRetry(
       path,
       (headers) => ({
@@ -314,18 +323,17 @@ export async function apiPost<T>(path: string, body: unknown, formEncoded = fals
         headers,
         body: formEncoded ? (body as string) : JSON.stringify(body),
       }),
-      formEncoded
-        ? { extraHeaders: { 'Content-Type': 'application/x-www-form-urlencoded' }, omitContentType: true }
-        : undefined
+      fetchOpts
     );
     if (!res.ok) await handleResponseError('POST', path, res);
     return res.json() as Promise<T>;
   } catch (err: unknown) {
     if (
-      !isAuth &&
+      !skipOffline &&
       (err instanceof TypeError ||
         (err instanceof Error &&
           (err.name === 'AbortError' ||
+            err.message.includes('timed out') ||
             err.message.includes('fetch') ||
             err.message.includes('Network') ||
             err.message.includes('Failed to fetch'))))
@@ -337,7 +345,7 @@ export async function apiPost<T>(path: string, body: unknown, formEncoded = fals
   }
 }
 
-export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
+export async function apiUpload<T>(path: string, formData: FormData, timeoutMs?: number): Promise<T> {
   const res = await fetchWithAuthRetry(
     path,
     (headers) => ({
@@ -345,7 +353,7 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
       headers,
       body: formData,
     }),
-    { omitContentType: true }
+    { omitContentType: true, timeoutMs }
   );
   if (!res.ok) await handleResponseError('POST', path, res);
   return res.json() as Promise<T>;
@@ -371,6 +379,7 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
       (err instanceof TypeError ||
         (err instanceof Error &&
           (err.name === 'AbortError' ||
+            err.message.includes('timed out') ||
             err.message.includes('fetch') ||
             err.message.includes('Network') ||
             err.message.includes('Failed to fetch'))))
@@ -393,7 +402,8 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
 }
 
 export async function apiDelete(path: string): Promise<void> {
-  if (!offlineSyncService.isOnline()) {
+  const isAuth = path.startsWith('/api/auth');
+  if (!isAuth && !offlineSyncService.isOnline()) {
     await offlineSyncService.enqueueMutation(path, 'DELETE', {}, _currentUserId);
     return;
   }
@@ -405,12 +415,14 @@ export async function apiDelete(path: string): Promise<void> {
     if (!res.ok) await handleResponseError('DELETE', path, res);
   } catch (err: unknown) {
     if (
-      err instanceof TypeError ||
-      (err instanceof Error &&
-        (err.name === 'AbortError' ||
-          err.message.includes('fetch') ||
-          err.message.includes('Network') ||
-          err.message.includes('Failed to fetch')))
+      !isAuth &&
+      (err instanceof TypeError ||
+        (err instanceof Error &&
+          (err.name === 'AbortError' ||
+            err.message.includes('timed out') ||
+            err.message.includes('fetch') ||
+            err.message.includes('Network') ||
+            err.message.includes('Failed to fetch'))))
     ) {
       await offlineSyncService.enqueueMutation(path, 'DELETE', {}, _currentUserId);
       return;

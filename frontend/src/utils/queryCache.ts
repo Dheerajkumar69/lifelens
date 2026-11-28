@@ -26,18 +26,29 @@ class QueryCacheManager {
   private cache = new Map<string, CacheEntry<unknown>>();
   private inFlight = new Map<string, Promise<unknown>>();
   private subscribers = new Map<string, Set<(data: unknown) => void>>();
+  private generation = 0;
 
   private readonly DEFAULT_STALE_MS = 2 * 60 * 1000; // 2 minutes
   private readonly DEFAULT_MAX_CACHE_MS = 15 * 60 * 1000; // 15 minutes
+  private readonly MAX_CACHE_ENTRIES = 100;
 
   /**
    * Fetches data with SWR caching semantics.
    */
   async fetch<T>(key: string, fetcher: () => Promise<T>, options: QueryOptions = {}): Promise<T> {
-    const { staleTime = this.DEFAULT_STALE_MS, forceRefresh = false } = options;
+    const {
+      staleTime = this.DEFAULT_STALE_MS,
+      cacheTime = this.DEFAULT_MAX_CACHE_MS,
+      forceRefresh = false,
+    } = options;
 
     const now = Date.now();
-    const cached = this.cache.get(key) as CacheEntry<T> | undefined;
+    const rawCached = this.cache.get(key) as CacheEntry<T> | undefined;
+    const cached =
+      rawCached && now - rawCached.timestamp < cacheTime ? rawCached : undefined;
+    if (rawCached && !cached) {
+      this.cache.delete(key);
+    }
 
     // Return fresh cached data immediately if not forcing refresh
     if (!forceRefresh && cached && now - cached.timestamp < staleTime) {
@@ -57,10 +68,13 @@ class QueryCacheManager {
     }
 
     // Fetch from network
+    const reqGen = this.generation;
     const promise = fetcher()
       .then((data) => {
-        this.set(key, data);
-        this.notify(key, data);
+        if (reqGen === this.generation) {
+          this.set(key, data);
+          this.notify(key, data);
+        }
         return data;
       })
       .finally(() => {
@@ -75,9 +89,22 @@ class QueryCacheManager {
    * Directly sets a cache entry (e.g. after an optimistic mutation).
    */
   set<T>(key: string, data: T): void {
+    const now = Date.now();
+    if (!this.cache.has(key) && this.cache.size >= this.MAX_CACHE_ENTRIES) {
+      // Evict expired entries first, then oldest entry
+      for (const [k, entry] of this.cache.entries()) {
+        if (now - entry.timestamp >= this.DEFAULT_MAX_CACHE_MS) {
+          this.cache.delete(k);
+        }
+      }
+      if (this.cache.size >= this.MAX_CACHE_ENTRIES) {
+        const oldestKey = this.cache.keys().next().value;
+        if (oldestKey !== undefined) this.cache.delete(oldestKey);
+      }
+    }
     this.cache.set(key, {
       data,
-      timestamp: Date.now(),
+      timestamp: now,
     });
   }
 
@@ -94,6 +121,7 @@ class QueryCacheManager {
    */
   invalidate(pattern?: string): void {
     if (!pattern) {
+      this.generation += 1;
       this.cache.clear();
       return;
     }
@@ -134,10 +162,13 @@ class QueryCacheManager {
 
   private revalidateInBackground<T>(key: string, fetcher: () => Promise<T>): void {
     if (this.inFlight.has(key)) return;
+    const reqGen = this.generation;
     const promise = fetcher()
       .then((data) => {
-        this.set(key, data);
-        this.notify(key, data);
+        if (reqGen === this.generation) {
+          this.set(key, data);
+          this.notify(key, data);
+        }
         return data;
       })
       .catch((err) => {

@@ -46,13 +46,13 @@ export default function TabLayout() {
       <Tabs.Screen
         name="history"
         options={{
-          href: null,
+          tabBarItemStyle: { display: 'none' },
         }}
       />
       <Tabs.Screen
         name="analytics"
         options={{
-          href: null,
+          tabBarItemStyle: { display: 'none' },
         }}
       />
     </Tabs>

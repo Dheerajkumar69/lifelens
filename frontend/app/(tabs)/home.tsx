@@ -84,6 +84,11 @@ export default function DashboardScreen() {
     }));
   }, [data?.trendData]);
 
+  const loggedDates = React.useMemo(
+    () => (data?.trendData ?? []).map((t) => t.date).filter(Boolean),
+    [data?.trendData]
+  );
+
   // Modals state
   const [showMorningBriefingModal, setShowMorningBriefingModal] = useState(false);
   const [weeklyStory, setWeeklyStory] = useState<WeeklyReviewStory | null>(null);
@@ -129,14 +134,19 @@ export default function DashboardScreen() {
     }
   };
 
+  const hasLoadedRef = React.useRef(false);
+
   const loadData = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!hasLoadedRef.current) {
+        setLoading(true);
+      }
       setBackendOffline(false);
       const [fetchedData, user] = await Promise.all([
         getDashboardData(),
         authApi.me().catch(() => null),
       ]);
+      hasLoadedRef.current = true;
       setData(fetchedData);
       if (user) setCurrentUser(user);
     } catch (err: unknown) {
@@ -242,7 +252,6 @@ export default function DashboardScreen() {
       : data.trendData?.length || (data.latestEntry ? 1 : 0);
   const isFirstUseEmpty = daysTracked === 0;
   const hasTodayEntry = Boolean(data.latestEntry && data.latestEntry.date === todayStr);
-  const loggedDates = (data.trendData ?? []).map((t) => t.date).filter(Boolean);
   const userCurrency = currentUser?.currency || 'INR';
 
   return (

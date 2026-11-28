@@ -7,12 +7,13 @@ from collections import defaultdict
 from fastapi import FastAPI, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.database import create_db_tables, get_db, get_pool_status, verify_alembic_revision
-from app.cache.redis_client import close_redis_client, get_redis_client
+from app.cache.redis_client import close_redis_client, get_redis_client, mark_redis_failure
 from app.routers import auth, entries, analytics, telemetry, experiments, assistant, ingestion
 from app.utils.logging_config import configure_logging, request_id_ctx
 
@@ -61,20 +62,25 @@ async def _check_rate_limit(client_ip: str, path: str) -> bool:
         max_req = 1000
 
     window = 60.0  # 60 seconds
-    prefix = path.split("/")[2] if len(path.split("/")) > 2 else "root"
+    parts = path.split("/", 3)
+    prefix = parts[2] if len(parts) > 2 else "root"
     key = f"{client_ip}:{prefix}"
 
-    # Try async Redis first if available
+    # Try async Redis first if available (atomic INCR + EXPIRE via Lua)
     client = await get_redis_client()
     if client is not None:
         try:
             r_key = f"rl:{key}"
-            current = await client.incr(r_key)
-            if current == 1:
-                await client.expire(r_key, int(window))
-            return current <= max_req
+            lua_script = (
+                "local c = redis.call('INCR', KEYS[1]) "
+                "if c == 1 or redis.call('TTL', KEYS[1]) == -1 then "
+                "redis.call('EXPIRE', KEYS[1], ARGV[1]) end "
+                "return c"
+            )
+            current = await client.eval(lua_script, 1, r_key, int(window))
+            return int(current) <= max_req
         except Exception:
-            pass
+            mark_redis_failure()
 
     # In-memory fallback
     timestamps = _ip_rate_limits[key]
@@ -231,6 +237,9 @@ def build_cors_config(app_settings: Settings) -> dict:
         "expose_headers": ["*"],
     }
 
+
+# GZip compression for JSON/HTML payloads >= 1KB (reduces bandwidth 70-85%)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 # CORS middleware
 app.add_middleware(CORSMiddleware, **build_cors_config(settings))

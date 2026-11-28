@@ -14,6 +14,7 @@ interface NumberStepperProps {
   step?: number;
   unit?: string;
   isCurrency?: boolean;
+  currencySymbol?: string;
   onChange: (val: number) => void;
   helperText?: string;
   error?: string;
@@ -28,6 +29,7 @@ export function NumberStepper({
   step = 1,
   unit = '',
   isCurrency = false,
+  currencySymbol = '$',
   onChange,
   helperText,
   error,
@@ -78,7 +80,7 @@ export function NumberStepper({
 
   const formatDisplay = (val: number) => {
     if (isCurrency) {
-      return `$${val.toFixed(2)}`;
+      return `${currencySymbol}${val.toFixed(2)}`;
     }
     if (step < 1) {
       return `${val.toFixed(1)} ${unit}`.trim();
