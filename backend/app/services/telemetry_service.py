@@ -1,6 +1,9 @@
+import logging
 import uuid
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Any
+from fastapi import HTTPException, status
 from sqlalchemy import select, and_, func, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +36,8 @@ from app.schemas.telemetry import (
     WorkoutSessionCreate,
     WorkoutConsistencyResponse,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _to_uuid(val: str | uuid.UUID) -> uuid.UUID:
@@ -239,6 +244,12 @@ async def get_transaction_summary(
         merchant_map.values(), key=lambda x: x["total_spend"], reverse=True
     )[:10]
 
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="start_date cannot be after end_date.",
+        )
+
     import calendar
     today = date.today()
     ref_start = start_date or today.replace(day=1)
@@ -259,8 +270,9 @@ async def get_transaction_summary(
                 monthly_budget = float(user_obj.monthly_budget)
             if getattr(user_obj, "currency", None):
                 currency = str(user_obj.currency).upper()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to load user budget for transaction summary (user_id=%s): %s", user_id, exc)
+        await db.rollback()
 
     budget_remaining = round(max(0.0, monthly_budget - total_spend), 2)
 
@@ -618,12 +630,14 @@ async def create_focus_session(
     db: AsyncSession, user_id: str, data: FocusSessionCreate
 ) -> FocusStudySession:
     uid = _to_uuid(user_id)
+    start_utc = ensure_utc(data.start_time)
+    end_utc = ensure_utc(data.end_time)
     session = FocusStudySession(
         id=uuid.uuid4(),
         user_id=uid,
         subject_or_task=data.subject_or_task.strip(),
-        start_time=data.start_time,
-        end_time=data.end_time,
+        start_time=start_utc,
+        end_time=end_utc,
         duration_minutes=data.duration_minutes,
         self_reported_focus=data.self_reported_focus,
         distraction_count=data.distraction_count,
@@ -631,7 +645,7 @@ async def create_focus_session(
     )
     db.add(session)
     await db.flush()
-    await _rollup_focus_sessions(db, uid, data.start_time.date(), task_completed=bool(data.task_completed))
+    await _rollup_focus_sessions(db, uid, utc_date(start_utc), task_completed=bool(data.task_completed))
     await db.commit()
     await db.refresh(session)
     return session
@@ -827,20 +841,30 @@ async def list_habits_with_streaks(
     )
     result = await db.execute(stmt)
     habits = list(result.scalars().all())
+    if not habits:
+        return []
+
+    # Batch-fetch all completed log dates for active habits in one query (eliminates N+1)
+    habit_ids = [h.id for h in habits]
+    log_stmt = (
+        select(HabitLog.habit_id, HabitLog.date)
+        .where(
+            and_(
+                HabitLog.user_id == uid,
+                HabitLog.habit_id.in_(habit_ids),
+                HabitLog.completed.is_(True),
+            )
+        )
+    )
+    log_res = await db.execute(log_stmt)
+    completed_by_habit: dict[uuid.UUID, set[date]] = defaultdict(set)
+    for hid, log_date in log_res.all():
+        completed_by_habit[hid].add(log_date)
 
     output: list[HabitWithStreakResponse] = []
 
     for habit in habits:
-        # Fetch logs for this habit
-        log_stmt = (
-            select(HabitLog)
-            .where(and_(HabitLog.habit_id == habit.id, HabitLog.user_id == uid))
-            .order_by(HabitLog.date.desc())
-        )
-        log_res = await db.execute(log_stmt)
-        logs = list(log_res.scalars().all())
-
-        completed_dates = {log.date for log in logs if log.completed}
+        completed_dates = completed_by_habit.get(habit.id, set())
         curr_streak, best_streak = _compute_habit_streaks(completed_dates, today)
         completed_today = today in completed_dates
 

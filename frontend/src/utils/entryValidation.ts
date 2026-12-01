@@ -93,8 +93,8 @@ export function validateDailyEntryForm(values: DailyEntryFormValues): Validation
   if (
     values.resting_heart_rate !== undefined &&
     values.resting_heart_rate !== null &&
-    values.resting_heart_rate > 0 &&
     (Number.isNaN(values.resting_heart_rate) ||
+      !Number.isFinite(values.resting_heart_rate) ||
       values.resting_heart_rate < DAILY_ENTRY_BOUNDS.resting_heart_rate.min ||
       values.resting_heart_rate > DAILY_ENTRY_BOUNDS.resting_heart_rate.max)
   ) {
@@ -129,9 +129,12 @@ export function validateDailyEntryForm(values: DailyEntryFormValues): Validation
   if (
     values.unlock_count !== undefined &&
     values.unlock_count !== null &&
-    (Number.isNaN(values.unlock_count) || values.unlock_count < 0)
+    (Number.isNaN(values.unlock_count) ||
+      !Number.isFinite(values.unlock_count) ||
+      values.unlock_count < DAILY_ENTRY_BOUNDS.unlock_count.min ||
+      values.unlock_count > DAILY_ENTRY_BOUNDS.unlock_count.max)
   ) {
-    errors.unlock_count = 'Device unlocks cannot be negative.';
+    errors.unlock_count = `Device unlocks must be between 0 and ${DAILY_ENTRY_BOUNDS.unlock_count.max}.`;
   }
 
   if (
@@ -157,9 +160,12 @@ export function validateDailyEntryForm(values: DailyEntryFormValues): Validation
   if (
     values.calories_burned !== undefined &&
     values.calories_burned !== null &&
-    (Number.isNaN(values.calories_burned) || values.calories_burned < 0)
+    (Number.isNaN(values.calories_burned) ||
+      !Number.isFinite(values.calories_burned) ||
+      values.calories_burned < DAILY_ENTRY_BOUNDS.calories_burned.min ||
+      values.calories_burned > DAILY_ENTRY_BOUNDS.calories_burned.max)
   ) {
-    errors.calories_burned = 'Calories burned cannot be negative.';
+    errors.calories_burned = `Calories burned must be between 0 and ${DAILY_ENTRY_BOUNDS.calories_burned.max}.`;
   }
 
   if (
@@ -174,17 +180,22 @@ export function validateDailyEntryForm(values: DailyEntryFormValues): Validation
   if (
     values.tasks_completed !== undefined &&
     values.tasks_completed !== null &&
-    (Number.isNaN(values.tasks_completed) || values.tasks_completed < 0)
+    (Number.isNaN(values.tasks_completed) ||
+      !Number.isFinite(values.tasks_completed) ||
+      values.tasks_completed < DAILY_ENTRY_BOUNDS.tasks_completed.min ||
+      values.tasks_completed > DAILY_ENTRY_BOUNDS.tasks_completed.max)
   ) {
-    errors.tasks_completed = 'Tasks completed cannot be negative.';
+    errors.tasks_completed = `Tasks completed must be between 0 and ${DAILY_ENTRY_BOUNDS.tasks_completed.max}.`;
   }
 
   if (
     typeof values.daily_spend !== 'number' ||
     Number.isNaN(values.daily_spend) ||
-    values.daily_spend < DAILY_ENTRY_BOUNDS.daily_spend.min
+    !Number.isFinite(values.daily_spend) ||
+    values.daily_spend < DAILY_ENTRY_BOUNDS.daily_spend.min ||
+    values.daily_spend > DAILY_ENTRY_BOUNDS.daily_spend.max
   ) {
-    errors.daily_spend = 'Daily spend cannot be negative.';
+    errors.daily_spend = `Daily spend must be between 0 and ${DAILY_ENTRY_BOUNDS.daily_spend.max}.`;
   }
 
   if (values.mood_score !== undefined && values.mood_score !== null) {

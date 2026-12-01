@@ -247,6 +247,8 @@ async def change_password(
     user.password_hash = hash_password(new_password)
     # P7: Increment version to invalidate all existing sessions
     user.token_version = (user.token_version or 0) + 1
+    await db.commit()
+    await db.refresh(user)
     client = await get_redis_client()
     if client is not None:
         try:
@@ -263,7 +265,7 @@ async def delete_user(db: AsyncSession, user_id: str) -> None:
     """
     user = await get_user_by_id(db, user_id)
     await db.delete(user)
-    await db.flush()
+    await db.commit()
     client = await get_redis_client()
     if client is not None:
         try:

@@ -5,11 +5,36 @@ from pydantic import BaseModel, Field, field_validator
 from app.models.experiment import ExperimentStatusEnum, ExperimentOutcomeEnum
 
 
+ALLOWED_EXPERIMENT_METRICS = frozenset({
+    "sleep_hours",
+    "sleep_quality",
+    "deep_work_hours",
+    "screen_time_hours",
+    "social_media_hours",
+    "steps",
+    "active_minutes",
+    "calories_burned",
+    "tasks_completed",
+    "daily_spend",
+    "mood_score",
+    "energy_level",
+    "resting_heart_rate",
+    "unlock_count",
+})
+
+
 class ExperimentCheckinCreate(BaseModel):
     date: date
     adhered: bool
-    metric_value: Optional[float] = None
+    metric_value: Optional[float] = Field(None, allow_inf_nan=False)
     notes: Optional[str] = Field(None, max_length=1000)
+
+    @field_validator("date")
+    @classmethod
+    def date_not_in_future(cls, v: date) -> date:
+        if v > date.today():
+            raise ValueError("date cannot be in the future")
+        return v
 
 
 class ExperimentCheckinResponse(BaseModel):
@@ -31,7 +56,8 @@ class ExperimentCreate(BaseModel):
     hypothesis: str = Field(..., min_length=5, max_length=2000)
     target_metric: str = Field(
         ...,
-        description="Metric being tracked, e.g. sleep_hours, screen_time_hours, productivity_score, daily_spend, steps, deep_work_hours"
+        max_length=50,
+        description="Metric being tracked, e.g. sleep_hours, screen_time_hours, daily_spend, steps, deep_work_hours",
     )
     desired_direction: str = Field(
         "INCREASE",
@@ -43,6 +69,16 @@ class ExperimentCreate(BaseModel):
     baseline_start: Optional[date] = None
     baseline_end: Optional[date] = None
     recommendation_source_id: Optional[uuid.UUID] = None
+
+    @field_validator("target_metric")
+    @classmethod
+    def validate_target_metric(cls, v: str) -> str:
+        normalized = v.strip().lower()
+        if normalized not in ALLOWED_EXPERIMENT_METRICS:
+            raise ValueError(
+                f"target_metric must be one of: {sorted(ALLOWED_EXPERIMENT_METRICS)}"
+            )
+        return normalized
 
     @field_validator("desired_direction")
     @classmethod
@@ -67,7 +103,7 @@ class ExperimentCompleteRequest(BaseModel):
     user_rating: Optional[int] = Field(None, ge=1, le=5)
     user_reflection: Optional[str] = Field(None, max_length=2000)
     adopt_as_habit: bool = False
-    habit_domain: Optional[str] = "General"
+    habit_domain: Optional[str] = Field("General", max_length=50)
 
 
 class ExperimentResponse(BaseModel):

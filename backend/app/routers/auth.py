@@ -192,6 +192,7 @@ async def delete_demo_data(
 @router.patch("/password", status_code=status.HTTP_200_OK)
 async def update_password(
     body: ChangePasswordRequest,
+    response: Response,
     user_id: str = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -200,11 +201,13 @@ async def update_password(
     P7: Also increments token_version so all existing sessions are invalidated.
     """
     await change_password(db, user_id, body.current_password, body.new_password)
+    _clear_refresh_cookie(response)
     return {"message": "Password updated successfully. Please log in again on all devices."}
 
 
 @router.delete("/me", status_code=status.HTTP_200_OK)
 async def delete_account(
+    response: Response,
     user_id: str = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -213,6 +216,7 @@ async def delete_account(
     This action is irreversible. Cascade deletion removes entries, insights, etc.
     """
     await delete_user(db, user_id)
+    _clear_refresh_cookie(response)
     return {"message": "Your account and all data have been permanently deleted."}
 
 
@@ -278,7 +282,15 @@ async def reset_password(
             detail="Invalid or expired reset token. Please request a new one.",
         )
 
-    stmt = select(User).where(User.id == uuid.UUID(user_id))
+    try:
+        user_uuid = uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token. Please request a new one.",
+        )
+
+    stmt = select(User).where(User.id == user_uuid)
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
     if not user:

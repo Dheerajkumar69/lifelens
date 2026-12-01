@@ -2,7 +2,9 @@
  * LifeLens Analytics API Module
  */
 
-import { apiGet } from './client';
+import { apiGet, getCurrentUserId } from './client';
+import { queryCache } from '@/src/utils/queryCache';
+import { isTestEnvironment } from '@/src/utils/platform';
 import type {
   DashboardResponse,
   LifeScoreHistoryPoint,
@@ -19,7 +21,12 @@ export const analyticsApi = {
   },
 
   getLifeScoreHistory: async (days = 30): Promise<LifeScoreHistoryPoint[]> => {
-    return apiGet(`/api/analytics/life-score/history?days=${days}`);
+    const fetcher = () => apiGet<LifeScoreHistoryPoint[]>(`/api/analytics/life-score/history?days=${days}`);
+    if (isTestEnvironment()) return fetcher();
+    const uid = getCurrentUserId() || 'anon';
+    return queryCache.fetch(`analytics:history:${uid}:${days}`, fetcher, {
+      staleTime: 2 * 60 * 1000,
+    });
   },
 
   getInsights: async (date?: string, severity?: string): Promise<InsightResponse[]> => {
@@ -43,6 +50,11 @@ export const analyticsApi = {
   },
 
   getCorrelations: async (): Promise<CorrelationResponse[]> => {
-    return apiGet('/api/analytics/correlations');
+    const fetcher = () => apiGet<CorrelationResponse[]>('/api/analytics/correlations');
+    if (isTestEnvironment()) return fetcher();
+    const uid = getCurrentUserId() || 'anon';
+    return queryCache.fetch(`analytics:correlations:${uid}`, fetcher, {
+      staleTime: 5 * 60 * 1000,
+    });
   },
 };

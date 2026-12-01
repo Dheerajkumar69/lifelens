@@ -1,13 +1,13 @@
 from datetime import date as date_type, datetime
 from typing import Optional, Any
 from uuid import UUID
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class HealthSleepInterval(BaseModel):
     start_time: datetime
     end_time: datetime
-    stage: str = Field("ASLEEP", description="Stage: CORE, LIGHT, DEEP, REM, AWAKE, IN_BED")
+    stage: str = Field("ASLEEP", min_length=1, max_length=20, description="Stage: CORE, LIGHT, DEEP, REM, AWAKE, IN_BED")
 
     @model_validator(mode="after")
     def validate_window(self):
@@ -42,12 +42,19 @@ class HealthIngestPayload(BaseModel):
     sleep_hours: Optional[float] = Field(None, ge=0.0, le=24.0, description="Total sleep hours (0 - 24)")
     sleep_quality: Optional[int] = Field(None, ge=1, le=5, description="Sleep quality rating (1 - 5)")
     sleep_bedtime: Optional[str] = Field(None, description="Bedtime in HH:MM or HH:MM:SS format")
-    sleep_intervals: Optional[list[HealthSleepInterval]] = None
+    sleep_intervals: Optional[list[HealthSleepInterval]] = Field(None, max_length=500)
     steps: Optional[int] = Field(None, ge=0, le=200_000, description="Total step count (max 200k/day)")
     active_minutes: Optional[int] = Field(None, ge=0, le=1440, description="Active workout / exercise minutes")
     calories_burned: Optional[int] = Field(None, ge=0, le=20_000, description="Active or total calories burned")
-    resting_heart_rate: Optional[float] = Field(None, ge=30.0, le=220.0, description="Resting heart rate in bpm")
+    resting_heart_rate: Optional[float] = Field(None, ge=30.0, le=220.0, allow_inf_nan=False, description="Resting heart rate in bpm")
     auto_merge_daily_entry: bool = Field(True, description="Automatically merge metrics into DailyEntry")
+
+    @field_validator("date")
+    @classmethod
+    def date_not_in_future(cls, v: date_type) -> date_type:
+        if v > date_type.today():
+            raise ValueError("date cannot be in the future")
+        return v
 
 
 class HealthBatchIngestPayload(BaseModel):
@@ -64,16 +71,23 @@ class UsageSessionItem(BaseModel):
 
 class UsageIngestPayload(BaseModel):
     date: date_type
-    device_platform: str = Field("ANDROID", description="ANDROID | IOS | WEB")
-    total_screen_time_hours: float = Field(..., ge=0.0, le=24.0)
-    social_media_hours: Optional[float] = Field(None, ge=0.0, le=24.0)
-    unlock_count: Optional[int] = Field(None, ge=0)
-    sessions: list[UsageSessionItem] = Field(default_factory=list)
+    device_platform: str = Field("ANDROID", min_length=1, max_length=20, description="ANDROID | IOS | WEB")
+    total_screen_time_hours: float = Field(..., ge=0.0, le=24.0, allow_inf_nan=False)
+    social_media_hours: Optional[float] = Field(None, ge=0.0, le=24.0, allow_inf_nan=False)
+    unlock_count: Optional[int] = Field(None, ge=0, le=5000)
+    sessions: list[UsageSessionItem] = Field(default_factory=list, max_length=1000)
     auto_merge_daily_entry: bool = Field(True, description="Automatically update DailyEntry screen time metrics")
+
+    @field_validator("date")
+    @classmethod
+    def date_not_in_future(cls, v: date_type) -> date_type:
+        if v > date_type.today():
+            raise ValueError("date cannot be in the future")
+        return v
 
 
 class SmsTransactionItem(BaseModel):
-    amount: float = Field(..., gt=0, description="Amount debited")
+    amount: float = Field(..., gt=0, le=10_000_000, allow_inf_nan=False, description="Amount debited")
     merchant: str = Field(..., min_length=1, max_length=100)
     category: str = Field(..., min_length=1, max_length=50)
     timestamp: datetime
@@ -84,23 +98,23 @@ class SmsTransactionItem(BaseModel):
 
 
 class SmsIngestPayload(BaseModel):
-    transactions: list[SmsTransactionItem] = Field(..., min_length=1)
-    device_platform: str = Field("ANDROID", description="Device platform (ANDROID / IOS)")
+    transactions: list[SmsTransactionItem] = Field(..., min_length=1, max_length=1000)
+    device_platform: str = Field("ANDROID", min_length=1, max_length=20, description="Device platform (ANDROID / IOS)")
     auto_merge_daily_entry: bool = Field(True, description="Automatically sum transactions into DailyEntry.daily_spend")
 
 
 class StatementIngestPayload(BaseModel):
     institution: str = Field("GENERIC", max_length=100)
-    csv_content: Optional[str] = Field(None, description="Raw CSV bank statement data")
-    raw_transactions: Optional[list[SmsTransactionItem]] = None
+    csv_content: Optional[str] = Field(None, max_length=5_000_000, description="Raw CSV bank statement data")
+    raw_transactions: Optional[list[SmsTransactionItem]] = Field(None, max_length=1000)
     auto_merge_daily_entry: bool = Field(True)
 
 
 class WebhookPayload(BaseModel):
     user_id: Optional[UUID | str] = None
-    event_type: str = Field(..., description="TRANSACTIONS_SYNC | DEFAULT_UPDATE | HISTORICAL_UPDATE")
+    event_type: str = Field(..., min_length=1, max_length=50, description="TRANSACTIONS_SYNC | DEFAULT_UPDATE | HISTORICAL_UPDATE")
     institution: Optional[str] = Field("PLAID", max_length=50)
-    transactions: list[dict[str, Any]] = Field(default_factory=list)
+    transactions: list[dict[str, Any]] = Field(default_factory=list, max_length=1000)
     raw_payload: Optional[dict[str, Any]] = None
 
 

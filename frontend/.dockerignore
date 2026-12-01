@@ -1,0 +1,17 @@
+.git
+.env
+.env.*
+!.env.example
+!.env.prod.example
+.venv
+__pycache__
+*.pyc
+*.db
+*.db-shm
+*.db-wal
+node_modules
+dist
+.expo
+.pytest_cache
+.ruff_cache
+deploy/backups

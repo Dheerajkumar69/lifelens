@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import math
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Dict, Any, List, Optional
 
 try:
@@ -588,7 +588,7 @@ async def get_anomalies_and_clusters(
     """
     Fetches behavioral anomaly records and user's cluster archetype.
     """
-    cutoff = datetime.now() - timedelta(days=days)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     stmt = (
         select(Insight)
         .where(
@@ -721,8 +721,9 @@ async def execute_tool(
         return {"error": f"Tool '{tool_name}' is not recognized."}
 
     handler = TOOL_MAP[tool_name]
+    safe_args = {k: v for k, v in (args or {}).items() if k not in ("db", "user_id")}
     try:
-        return await handler(db=db, user_id=_to_uuid(user_id), **args)
+        return await handler(db=db, user_id=_to_uuid(user_id), **safe_args)
     except Exception:
         logger.exception("Failed executing assistant tool %s", tool_name)
         return {"error": f"Tool '{tool_name}' is temporarily unavailable."}

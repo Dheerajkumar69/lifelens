@@ -47,13 +47,22 @@ router = APIRouter(route_class=CommitRoute)
     "/gemini/status",
     summary="Get Gemini AI service configuration and connectivity status",
 )
-async def gemini_status_endpoint():
+async def gemini_status_endpoint(
+    user_id: str = Depends(get_current_user),
+):
     """
-    Returns diagnostic status of the Gemini AI integration.
-    Never exposes API keys.
+    Returns diagnostic status of the Gemini AI integration for authenticated users.
+    Never exposes API keys or partial key characters.
     """
     from app.services.gemini_service import gemini_service
-    return gemini_service.get_status()
+    status_data = gemini_service.get_status()
+    return {
+        "provider": status_data["provider"],
+        "model": status_data["model"],
+        "is_configured": status_data["is_configured"],
+        "api_key_status": "Configured" if status_data["is_configured"] else "Not Set",
+        "status": status_data["status"],
+    }
 
 
 @router.post(

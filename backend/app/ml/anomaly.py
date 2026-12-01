@@ -9,12 +9,15 @@ Fixes applied:
 
 from app.ml.base import (
     MODELS_DIR,
+    _safe_model_dest,
+    _safe_user_segment,
     ensure_local_model,
     generate_model_version,
+    safe_joblib_dump,
+    safe_joblib_load,
     save_model_artifact,
 )
 
-import joblib
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
@@ -57,11 +60,12 @@ def train_anomaly_detector(df: pd.DataFrame, user_id: str) -> dict:
     )
     model.fit(X_scaled)
 
+    safe_uid = _safe_user_segment(user_id)
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    model_path  = MODELS_DIR / f"isolation_forest_{user_id}.joblib"
-    scaler_path = MODELS_DIR / f"anomaly_scaler_{user_id}.joblib"
-    joblib.dump(model,  model_path)
-    joblib.dump(scaler, scaler_path)
+    model_path = _safe_model_dest(f"isolation_forest_{safe_uid}.joblib")
+    scaler_path = _safe_model_dest(f"anomaly_scaler_{safe_uid}.joblib")
+    safe_joblib_dump(model, model_path)
+    safe_joblib_dump(scaler, scaler_path)
 
     version = generate_model_version()
     meta = save_model_artifact(model_path, "isolation_forest", user_id, model_version=version)
@@ -85,14 +89,15 @@ def detect_anomaly(
     """
     Score a single day. Returns anomaly_score (0–1), is_anomaly, feature_deviations.
     """
-    model_path  = MODELS_DIR / f"isolation_forest_{user_id}.joblib"
-    scaler_path = MODELS_DIR / f"anomaly_scaler_{user_id}.joblib"
+    safe_uid = _safe_user_segment(user_id)
+    model_path = _safe_model_dest(f"isolation_forest_{safe_uid}.joblib")
+    scaler_path = _safe_model_dest(f"anomaly_scaler_{safe_uid}.joblib")
 
-    if not ensure_local_model(model_path, user_id=user_id) or not ensure_local_model(scaler_path, user_id=user_id):
+    if not ensure_local_model(model_path, user_id=safe_uid) or not ensure_local_model(scaler_path, user_id=safe_uid):
         return {'anomaly_score': 0.0, 'is_anomaly': False, 'feature_deviations': {}}
 
-    model  = joblib.load(model_path)
-    scaler = joblib.load(scaler_path)
+    model = safe_joblib_load(model_path)
+    scaler = safe_joblib_load(scaler_path)
 
     X        = df_row[ANOMALY_FEATURES]
     X_scaled = scaler.transform(X)

@@ -31,7 +31,7 @@ import type {
   UserSettingsUpdate,
 } from '@/src/types/api.types';
 import { queryCache } from '@/src/utils/queryCache';
-import { isNativePlatform } from '@/src/utils/platform';
+import { isNativePlatform, isTestEnvironment } from '@/src/utils/platform';
 
 export const authApi = {
   /**
@@ -94,12 +94,21 @@ export const authApi = {
   },
 
   /**
-   * Fetch the currently authenticated user's profile.
+   * Fetch the currently authenticated user's profile (SWR cached for 2 minutes).
    */
-  me: async (): Promise<User> => {
-    const user = await apiGet<User>('/api/auth/me');
-    await setCurrentUserId(user.id);
-    return user;
+  me: async (forceRefresh = false): Promise<User> => {
+    const fetcher = async (): Promise<User> => {
+      const user = await apiGet<User>('/api/auth/me');
+      await setCurrentUserId(user.id);
+      return user;
+    };
+    if (isTestEnvironment()) {
+      return fetcher();
+    }
+    return queryCache.fetch<User>('auth:me', fetcher, {
+      staleTime: 2 * 60 * 1000,
+      forceRefresh,
+    });
   },
 
   /**

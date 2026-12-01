@@ -11,16 +11,18 @@ import sys
 
 request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 
-_API_KEY_PATTERN = re.compile(r"key=[A-Za-z0-9_-]{30,}")
+_API_KEY_PATTERN = re.compile(r"key=[A-Za-z0-9_-]{12,}")
+_AUTH_HEADER_PATTERN = re.compile(r"(Bearer\s+)[A-Za-z0-9._-]+", re.IGNORECASE)
 
 
 def sanitize_log_secrets(text: str) -> str:
-    """Redact API keys and query-string secrets from log text."""
-    return _API_KEY_PATTERN.sub("key=[REDACTED]", text)
+    """Redact API keys, bearer tokens, and query-string secrets from log text."""
+    cleaned = _API_KEY_PATTERN.sub("key=[REDACTED]", text)
+    return _AUTH_HEADER_PATTERN.sub(r"\1[REDACTED]", cleaned)
 
 
 class SensitiveDataFilter(logging.Filter):
-    """Redacts API keys (e.g. key=...) from log records before emission."""
+    """Redacts API keys (e.g. key=...) and Bearer tokens from log records before emission."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
@@ -28,12 +30,12 @@ class SensitiveDataFilter(logging.Filter):
         if record.args:
             if isinstance(record.args, dict):
                 record.args = {
-                    k: sanitize_log_secrets(v) if isinstance(v, str) else v
+                    k: sanitize_log_secrets(str(v)) if isinstance(v, str) or "URL" in type(v).__name__ else v
                     for k, v in record.args.items()
                 }
             elif isinstance(record.args, tuple):
                 record.args = tuple(
-                    sanitize_log_secrets(a) if isinstance(a, str) else a
+                    sanitize_log_secrets(str(a)) if isinstance(a, str) or "URL" in type(a).__name__ else a
                     for a in record.args
                 )
         if record.exc_text:
@@ -107,7 +109,11 @@ def _build_json_formatter() -> logging.Formatter:
     try:
         from pythonjsonlogger.jsonlogger import JsonFormatter  # type: ignore
 
-        return JsonFormatter(
+        class SanitizingJsonFormatter(JsonFormatter):
+            def format(self, record: logging.LogRecord) -> str:
+                return sanitize_log_secrets(super().format(record))
+
+        return SanitizingJsonFormatter(
             "%(timestamp)s %(level)s %(name)s %(message)s %(request_id)s",
             rename_fields={"levelname": "level", "name": "logger"},
             timestamp=True,

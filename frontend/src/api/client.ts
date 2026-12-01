@@ -231,16 +231,29 @@ export async function fetchWithTimeout(
   timeoutMs = REQUEST_TIMEOUT_MS
 ): Promise<Response> {
   const controller = new AbortController();
+  const callerSignal = options.signal;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (err: unknown) {
     if (err instanceof Error && err.name === 'AbortError') {
+      if (callerSignal?.aborted) {
+        throw err;
+      }
       throw new Error(`Request timed out after ${timeoutMs}ms: ${url}`);
     }
     throw err;
   } finally {
     clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
   }
 }
 

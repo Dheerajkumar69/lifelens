@@ -1,0 +1,21 @@
+# LifeLens Coolify HTTP-only Static Web Server
+# Coolify's Traefik proxy handles HTTPS (Let's Encrypt) and routes:
+#   - app domain -> web:80
+#   - api domain -> api:8000
+
+:80 {
+	root * /srv/web
+	encode gzip zstd
+	@hashed_assets {
+		path /_expo/static/* /assets/*
+	}
+	header @hashed_assets Cache-Control "public, max-age=31536000, immutable"
+
+	@html_entry {
+		path / /index.html
+	}
+	header @html_entry Cache-Control "no-cache"
+
+	try_files {path} /index.html
+	file_server
+}

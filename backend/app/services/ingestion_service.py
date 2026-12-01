@@ -2,6 +2,7 @@ import uuid
 import hashlib
 import json
 import logging
+import math
 from datetime import date, datetime, time, timezone
 from sqlalchemy import select, and_, func, desc
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -190,9 +191,15 @@ async def _apply_health_record(
     stored_intervals = 0
     dedup_intervals = 0
     if payload.sleep_intervals:
+        min_start = min(ensure_utc(i.start_time) for i in payload.sleep_intervals)
+        max_start = max(ensure_utc(i.start_time) for i in payload.sleep_intervals)
         existing_res = await db.execute(
             select(SleepInterval).where(
-                and_(SleepInterval.user_id == uid, SleepInterval.date == payload.date)
+                and_(
+                    SleepInterval.user_id == uid,
+                    SleepInterval.start_time >= min_start,
+                    SleepInterval.start_time <= max_start,
+                )
             )
         )
         existing_keys = {
@@ -822,6 +829,38 @@ def verify_webhook_signature(payload_bytes: bytes, signature_header: str | None)
     return verify_hmac_sha256(payload_bytes, signature_header, settings.FINANCIAL_WEBHOOK_SECRET)
 
 
+_WEBHOOK_REPLAY_TTL_SEC = 600
+_mem_webhook_nonces: dict[str, float] = {}
+_MAX_MEM_WEBHOOK_NONCES = 5000
+
+
+async def _claim_webhook_delivery(raw_body: bytes, signature_header: str | None) -> bool:
+    """Claim a webhook delivery atomically to prevent replay attacks within the TTL window."""
+    import time
+    from app.cache.redis_client import get_redis_client, mark_redis_failure
+
+    digest = hashlib.sha256(raw_body + b"|" + (signature_header or "").encode("utf-8")).hexdigest()
+    client = await get_redis_client()
+    if client is not None:
+        try:
+            acquired = await client.set(f"webhook_replay:{digest}", "1", ex=_WEBHOOK_REPLAY_TTL_SEC, nx=True)
+            return bool(acquired)
+        except Exception:
+            mark_redis_failure()
+
+    now = time.monotonic()
+    expired = [k for k, exp in _mem_webhook_nonces.items() if exp < now]
+    for k in expired:
+        _mem_webhook_nonces.pop(k, None)
+    if digest in _mem_webhook_nonces:
+        return False
+    if len(_mem_webhook_nonces) >= _MAX_MEM_WEBHOOK_NONCES:
+        oldest = min(_mem_webhook_nonces, key=lambda k: _mem_webhook_nonces[k])
+        _mem_webhook_nonces.pop(oldest, None)
+    _mem_webhook_nonces[digest] = now + _WEBHOOK_REPLAY_TTL_SEC
+    return True
+
+
 async def process_financial_webhook(
     db: AsyncSession,
     user_id: str,
@@ -829,9 +868,11 @@ async def process_financial_webhook(
     raw_body: bytes,
     signature_header: str | None,
     client_ip: str = "unknown",
+    timestamp_header: str | None = None,
 ) -> SyncResultResponse:
     """
-    Validates webhook signature and ingests institutional transactions from Plaid or Finvu AA.
+    Validates webhook signature, optional timestamp skew, replay protection, and ingests
+    institutional transactions from Plaid or Finvu AA.
     """
     if not verify_webhook_signature(raw_body, signature_header):
         reason = "missing_signature" if not signature_header else "invalid_signature"
@@ -846,7 +887,34 @@ async def process_financial_webhook(
             detail="Invalid or missing webhook signature."
         )
 
-    uid = _to_uuid(user_id)
+    if timestamp_header is not None:
+        try:
+            ts = int(timestamp_header.strip())
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid X-Webhook-Timestamp header.",
+            )
+        if abs(int(datetime.now(timezone.utc).timestamp()) - ts) > 300:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Webhook timestamp outside allowed 300s clock-skew window.",
+            )
+
+    if not await _claim_webhook_delivery(raw_body, signature_header):
+        logger.warning("Duplicate webhook replay blocked (ip=%s, user_id=%s)", client_ip, user_id)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Duplicate webhook delivery rejected.",
+        )
+
+    try:
+        uid = _to_uuid(user_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid target user ID format.",
+        )
     from app.models.user import User
     user_exists = await db.execute(select(User.id).where(User.id == uid))
     if user_exists.scalar_one_or_none() is None:
@@ -859,14 +927,25 @@ async def process_financial_webhook(
     ingested_count = 0
     dedup_count = 0
     affected_dates: set[date] = set()
+    seen_ext_ids: set[str] = set()
 
     for item in payload.transactions:
-        amt = float(item.get("amount", 0.0))
-        if amt <= 0:
+        raw_amount = item.get("amount", 0.0)
+        try:
+            amt = float(raw_amount) if raw_amount is not None else 0.0
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(amt) or amt <= 0:
             continue
         ext_id = str(item.get("transaction_id") or item.get("id") or "")
         if not ext_id:
-            ext_id = hashlib.sha256(f"{item}".encode()).hexdigest()[:32]
+            canonical = json.dumps(item, sort_keys=True, default=str)
+            ext_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+        if ext_id in seen_ext_ids:
+            dedup_count += 1
+            continue
+        seen_ext_ids.add(ext_id)
 
         dup_stmt = select(FinancialTransaction).where(
             and_(FinancialTransaction.user_id == uid, FinancialTransaction.external_id == ext_id)

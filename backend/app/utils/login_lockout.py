@@ -6,9 +6,12 @@ Uses Redis when available and falls back to a bounded in-memory store.
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 
-from app.cache.redis_client import get_redis_client
+from app.cache.redis_client import get_redis_client, mark_redis_failure
+
+logger = logging.getLogger("lifelens.auth")
 
 LOCKOUT_THRESHOLD = 5
 BASE_LOCKOUT_SECONDS = 15 * 60  # 15 minutes
@@ -51,8 +54,9 @@ class LoginLockoutTracker:
                 if ttl and ttl > 0:
                     return int(ttl)
                 return None
-            except Exception:
-                pass
+            except Exception as exc:
+                mark_redis_failure()
+                logger.warning("Redis login lockout check failed; using in-memory fallback (%s)", type(exc).__name__)
 
         now = time.monotonic()
         entry = self._mem_state.get(digest)
@@ -82,8 +86,9 @@ class LoginLockoutTracker:
                 if lock_seconds is not None:
                     await client.setex(f"login_lock:{digest}", lock_seconds, "1")
                 return fails, lock_seconds
-            except Exception:
-                pass
+            except Exception as exc:
+                mark_redis_failure()
+                logger.warning("Redis login lockout check failed; using in-memory fallback (%s)", type(exc).__name__)
 
         now = time.monotonic()
         expired = [k for k, v in self._mem_state.items() if float(v.get("expires_at", 0.0)) < now]
@@ -112,8 +117,9 @@ class LoginLockoutTracker:
         if client is not None:
             try:
                 await client.delete(f"login_fail:{digest}", f"login_lock:{digest}")
-            except Exception:
-                pass
+            except Exception as exc:
+                mark_redis_failure()
+                logger.warning("Redis login lockout check failed; using in-memory fallback (%s)", type(exc).__name__)
         self._mem_state.pop(digest, None)
 
     def clear_memory(self) -> None:

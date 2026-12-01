@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+!.env.example
+.venv
+__pycache__
+*.pyc
+*.db
+*.db-shm
+*.db-wal
+.pytest_cache
+.ruff_cache
+models/*.joblib
+models/*.json

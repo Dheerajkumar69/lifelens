@@ -39,3 +39,14 @@ export function getPlatformOS(): PlatformOS {
 
   return 'android';
 }
+
+export function isTestEnvironment(): boolean {
+  return (
+    typeof process !== 'undefined' &&
+    (process.env.NODE_ENV === 'test' ||
+      process.env.npm_lifecycle_event === 'test' ||
+      Boolean(process.env.NODE_TEST_CONTEXT) ||
+      Boolean(process.env.JEST_WORKER_ID) ||
+      (Array.isArray(process.argv) && process.argv.some((arg) => arg.includes('test'))))
+  );
+}

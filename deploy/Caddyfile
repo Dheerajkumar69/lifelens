@@ -1,0 +1,42 @@
+# LifeLens Production Reverse Proxy & Static Web Server
+# Caddy automatically provisions and renews Let's Encrypt HTTPS certificates
+# for APP_DOMAIN and API_DOMAIN.
+
+{$APP_DOMAIN} {
+	root * /srv/web
+	encode gzip zstd
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://{$API_DOMAIN}; font-src 'self' data:; frame-ancestors 'none';"
+		-Server
+	}
+	@hashed_assets {
+		path /_expo/static/* /assets/*
+	}
+	header @hashed_assets Cache-Control "public, max-age=31536000, immutable"
+
+	@html_entry {
+		path / /index.html
+	}
+	header @html_entry Cache-Control "no-cache"
+
+	try_files {path} /index.html
+	file_server
+}
+
+{$API_DOMAIN} {
+	encode gzip zstd
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+		-Server
+	}
+	reverse_proxy api:8000
+}

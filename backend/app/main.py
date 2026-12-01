@@ -39,6 +39,12 @@ if settings.SENTRY_DSN:
 # In-memory sliding window fallback for rate limiting
 _ip_rate_limits: dict[str, list[float]] = defaultdict(list)
 _MAX_STORED_IPS = 10000
+_RATE_LIMIT_LUA = (
+    "local c = redis.call('INCR', KEYS[1]) "
+    "if c == 1 or redis.call('TTL', KEYS[1]) == -1 then "
+    "redis.call('EXPIRE', KEYS[1], ARGV[1]) end "
+    "return c"
+)
 
 
 async def _check_rate_limit(client_ip: str, path: str) -> bool:
@@ -71,13 +77,7 @@ async def _check_rate_limit(client_ip: str, path: str) -> bool:
     if client is not None:
         try:
             r_key = f"rl:{key}"
-            lua_script = (
-                "local c = redis.call('INCR', KEYS[1]) "
-                "if c == 1 or redis.call('TTL', KEYS[1]) == -1 then "
-                "redis.call('EXPIRE', KEYS[1], ARGV[1]) end "
-                "return c"
-            )
-            current = await client.eval(lua_script, 1, r_key, int(window))
+            current = await client.eval(_RATE_LIMIT_LUA, 1, r_key, int(window))
             return int(current) <= max_req
         except Exception:
             mark_redis_failure()
@@ -158,14 +158,15 @@ async def security_and_limit_middleware(request: Request, call_next):
             except ValueError:
                 pass
 
-        # 2. Enforce Rate Limiting
-        client_ip = request.client.host if request.client else "127.0.0.1"
-        if not await _check_rate_limit(client_ip, request.url.path):
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "Too many requests. Please slow down and try again later."},
-                headers={"Retry-After": "60", "X-Request-ID": request_id}
-            )
+        # 2. Enforce Rate Limiting (skip liveness/readiness probes)
+        if request.url.path not in ("/health", "/"):
+            client_ip = request.client.host if request.client else "127.0.0.1"
+            if not await _check_rate_limit(client_ip, request.url.path):
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Too many requests. Please slow down and try again later."},
+                    headers={"Retry-After": "60", "X-Request-ID": request_id}
+                )
 
         response: Response = await call_next(request)
 

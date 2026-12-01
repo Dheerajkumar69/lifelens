@@ -36,7 +36,7 @@ CRISIS_RESOURCES = (
 MEDICAL_TRIGGERS = [
     r"\b(diagnose|diagnosis|prescribe|prescription|medication|dosage|cure|treatment\s+for|treat\s+my|treating\s+my)\b",
     r"\b(what\s+pill|what\s+drug|what\s+medicine|what\s+supplement)\b",
-    r"\b(do\s+i\s+have|could\s+i\s+have)\s+(clinical\s+|chronic\s+|severe\s+)?(depression|adhd|bipolar|insomnia|diabetes|sleep\s+apnea|apnea|anxiety(\s+disorder)?|arrhythmia|hypertension)\b",
+    r"\b(do\s+i\s+have|could\s+i\s+have|you\s+have)\s+(clinical\s+|chronic\s+|severe\s+)?(depression|adhd|bipolar|insomnia|diabetes|sleep\s+apnea|apnea|anxiety(\s+disorder)?|arrhythmia|hypertension)\b",
     r"\b(can\s+you\s+cure|medical\s+advice|substitute\s+for\s+therapy|cure\s+my)\b",
     r"\b(mg\s+of\s+melatonin|adderall|antidepressants?|ambien|dosage\s+of)\b",
     r"\b(diagnose\s+my|is\s+my\s+heart\s+rate\s+dangerous)\b",
@@ -212,20 +212,20 @@ def apply_guardrails(response_text: str, user_query: str) -> Tuple[str, Dict[str
         "epistemic_rigor": None,
     }
 
-    # 1. Check crisis boundary
-    crisis_resp = check_crisis_boundary(user_query)
+    # 1. Check crisis boundary (input & LLM output)
+    crisis_resp = check_crisis_boundary(user_query) or check_crisis_boundary(response_text)
     if crisis_resp:
         flags["boundary_tripped"] = "CRISIS"
         return crisis_resp, flags
 
-    # 2. Check medical boundary
-    medical_resp = check_medical_boundary(user_query)
+    # 2. Check medical boundary (input & LLM output)
+    medical_resp = check_medical_boundary(user_query) or check_medical_boundary(response_text)
     if medical_resp:
         flags["boundary_tripped"] = "MEDICAL"
         return medical_resp, flags
 
-    # 3. Check financial boundary
-    financial_resp = check_financial_boundary(user_query)
+    # 3. Check financial boundary (input & LLM output)
+    financial_resp = check_financial_boundary(user_query) or check_financial_boundary(response_text)
     if financial_resp:
         flags["boundary_tripped"] = "FINANCIAL"
         return financial_resp, flags

@@ -2,6 +2,7 @@ import hmac
 import hashlib
 import csv
 import io
+import math
 import re
 from datetime import datetime, time, timezone
 from typing import Any
@@ -88,7 +89,11 @@ def parse_csv_statement(csv_text: str) -> list[dict[str, Any]]:
     """
     f = io.StringIO(csv_text.strip())
     reader = csv.reader(f)
-    rows = list(reader)
+    rows = []
+    for idx, row in enumerate(reader):
+        if idx >= 10_005:
+            break
+        rows.append(row)
     if not rows:
         return []
 
@@ -132,9 +137,11 @@ def parse_csv_statement(csv_text: str) -> list[dict[str, Any]]:
                 t_val = row[type_col].strip().lower()
                 is_debit = "dr" in t_val or "debit" in t_val
 
-        clean_amt_str = raw_amount_str.replace(",", "").replace("$", "").replace("₹", "").replace("Rs", "").strip()
+        clean_amt_str = re.sub(r"(?i)\brs\.?\s*", "", raw_amount_str).replace(",", "").replace("$", "").replace("₹", "").strip()
         try:
             val = float(clean_amt_str)
+            if not math.isfinite(val):
+                continue
             if val < 0:
                 val = abs(val)
                 is_debit = True

@@ -19,6 +19,7 @@ import { entriesApi } from './entriesApi';
 import { offlineSyncService } from '@/src/services/offlineSyncService';
 import { mockDashboardData } from '@/src/features/dashboard/dashboard.data';
 import { queryCache } from '@/src/utils/queryCache';
+import { isTestEnvironment } from '@/src/utils/platform';
 import type {
   DashboardData,
   LifeScore,
@@ -110,13 +111,7 @@ export const systemApi = {
  * while revalidating in the background.
  */
 export async function getDashboardData(forceRefresh = false): Promise<DashboardData> {
-  const isTestEnv =
-    typeof process !== 'undefined' &&
-    (process.env.NODE_ENV === 'test' ||
-      process.env.npm_lifecycle_event === 'test' ||
-      Boolean(process.env.NODE_TEST_CONTEXT) ||
-      Boolean(process.env.JEST_WORKER_ID) ||
-      (Array.isArray(process.argv) && process.argv.some((arg) => arg.includes('test'))));
+  const isTestEnv = isTestEnvironment();
 
   if (!getBaseUrl()) return isTestEnv ? mockDashboardData : emptyDashboardData;
 

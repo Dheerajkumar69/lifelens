@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { offlineSyncService } from '@/src/services/offlineSyncService';
 import { syncOfflineMutations } from '@/src/services/api';
 import { colors } from '@/src/theme/colors';

@@ -23,6 +23,7 @@ export const entriesApi = {
     const res = await apiPost<{ entry_id: string }>('/api/entries/', data);
     queryCache.invalidate('dashboard');
     queryCache.invalidate('entries');
+    queryCache.invalidate('analytics:');
     return res;
   },
 
@@ -61,6 +62,7 @@ export const entriesApi = {
     const res = await apiPut<DailyEntry>(`/api/entries/${date}`, data);
     queryCache.invalidate('dashboard');
     queryCache.invalidate('entries');
+    queryCache.invalidate('analytics:');
     return res;
   },
 
@@ -68,6 +70,7 @@ export const entriesApi = {
     await apiDelete(`/api/entries/${date}`);
     queryCache.invalidate('dashboard');
     queryCache.invalidate('entries');
+    queryCache.invalidate('analytics:');
   },
 
   uploadCsv: async (file: File): Promise<CsvUploadResponse> => {
@@ -85,6 +88,7 @@ export const entriesApi = {
     if (!res.ok) await handleResponseError('POST', '/api/entries/upload-csv', res);
     queryCache.invalidate('dashboard');
     queryCache.invalidate('entries');
+    queryCache.invalidate('analytics:');
     return res.json();
   },
 };

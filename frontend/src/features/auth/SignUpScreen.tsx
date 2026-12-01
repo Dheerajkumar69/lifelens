@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Screen, Button, Input } from '@/src/components/ui';

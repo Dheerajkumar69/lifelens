@@ -1,7 +1,9 @@
 import uuid
+from collections import defaultdict
 from datetime import date, timedelta
 from typing import Optional, List, Dict, Any, Tuple
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
 
@@ -29,13 +31,28 @@ from app.ml.experiment_evaluator import (
 )
 
 
+def _parse_uuid(value: str, label: str = "ID") -> uuid.UUID:
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, AttributeError):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Invalid {label} format.",
+        )
+
+
 # Helper: Extract metric from DailyEntry record
 def _extract_metric_value(entry: DailyEntry, metric_name: str) -> Optional[float]:
     normalized = metric_name.strip().lower()
     if not hasattr(entry, normalized):
         return None
     val = getattr(entry, normalized)
-    return float(val) if val is not None else None
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
 
 
 async def _fetch_metric_series(
@@ -104,12 +121,19 @@ async def create_experiment(
     baseline_vals = [val for _, val in baseline_series]
     b_stats = compute_distribution_stats(baseline_vals)
 
-    # Convert recommendation_source_id
-    rec_source_uuid = (
-        uuid.UUID(str(data.recommendation_source_id))
-        if data.recommendation_source_id
-        else None
-    )
+    # Convert & verify ownership of recommendation_source_id
+    rec_source_uuid = None
+    if data.recommendation_source_id:
+        from app.models.insight import Insight
+        rec_source_uuid = _parse_uuid(str(data.recommendation_source_id), "recommendation_source_id")
+        ins_res = await db.execute(
+            select(Insight.id).where(Insight.id == rec_source_uuid, Insight.user_id == u_uuid)
+        )
+        if ins_res.scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Referenced insight not found.",
+            )
 
     experiment = Experiment(
         user_id=u_uuid,
@@ -170,8 +194,8 @@ async def get_experiment_by_id(
     """
     Retrieves an experiment by ID, verifying user ownership.
     """
-    u_uuid = uuid.UUID(str(user_id))
-    exp_uuid = uuid.UUID(str(experiment_id))
+    u_uuid = _parse_uuid(user_id, "user_id")
+    exp_uuid = _parse_uuid(experiment_id, "experiment_id")
 
     stmt = select(Experiment).where(
         Experiment.id == exp_uuid,
@@ -206,19 +230,43 @@ async def get_active_experiments_progress(
         .order_by(Experiment.start_date.asc())
     )
     res = await db.execute(stmt)
-    active_exps = res.scalars().all()
+    active_exps = list(res.scalars().all())
+    if not active_exps:
+        return []
+
+    # Batch-fetch checkins for all active experiments in one query (eliminates N+1)
+    exp_ids = [exp.id for exp in active_exps]
+    ck_stmt = (
+        select(ExperimentCheckin)
+        .where(ExperimentCheckin.experiment_id.in_(exp_ids))
+        .order_by(ExperimentCheckin.date.asc())
+    )
+    ck_res = await db.execute(ck_stmt)
+    checkins_by_exp: Dict[uuid.UUID, List[ExperimentCheckin]] = defaultdict(list)
+    for ck in ck_res.scalars().all():
+        checkins_by_exp[ck.experiment_id].append(ck)
+
+    # Batch-fetch DailyEntry rows once across the union of all active experiment windows
+    min_start = min(exp.start_date for exp in active_exps)
+    max_end = max(min(today, exp.end_date) for exp in active_exps)
+    entries_window: List[DailyEntry] = []
+    if min_start <= max_end:
+        entry_stmt = (
+            select(DailyEntry)
+            .where(
+                DailyEntry.user_id == u_uuid,
+                DailyEntry.date >= min_start,
+                DailyEntry.date <= max_end,
+            )
+            .order_by(DailyEntry.date.asc())
+        )
+        entry_res = await db.execute(entry_stmt)
+        entries_window = list(entry_res.scalars().all())
 
     progress_list: List[ActiveExperimentProgress] = []
 
     for exp in active_exps:
-        # Checkins
-        ck_stmt = (
-            select(ExperimentCheckin)
-            .where(ExperimentCheckin.experiment_id == exp.id)
-            .order_by(ExperimentCheckin.date.asc())
-        )
-        ck_res = await db.execute(ck_stmt)
-        checkins = ck_res.scalars().all()
+        checkins = checkins_by_exp.get(exp.id, [])
 
         checkin_map = {ck.date: ck for ck in checkins}
         checked_in_today = today in checkin_map
@@ -241,11 +289,14 @@ async def get_active_experiments_progress(
             days_remaining = max(0, exp.duration_days - curr_day)
             prog_pct = round((curr_day / exp.duration_days) * 100.0, 1)
 
-        # Interim treatment metrics
-        t_series = await _fetch_metric_series(
-            db, user_id, exp.target_metric, exp.start_date, min(today, exp.end_date)
-        )
-        t_vals = [val for _, val in t_series]
+        # Interim treatment metrics from batched window
+        win_end = min(today, exp.end_date)
+        t_vals = [
+            val
+            for e in entries_window
+            if exp.start_date <= e.date <= win_end
+            and (val := _extract_metric_value(e, exp.target_metric)) is not None
+        ]
         t_stats = compute_distribution_stats(t_vals)
         t_mean = t_stats["mean"] if t_stats["n"] > 0 else None
 
@@ -354,7 +405,21 @@ async def record_checkin(
         )
         db.add(checkin_obj)
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        res = await db.execute(stmt)
+        existing = res.scalar_one_or_none()
+        if existing is None:
+            raise
+        existing.adhered = data.adhered
+        if resolved_metric is not None:
+            existing.metric_value = resolved_metric
+        if data.notes is not None:
+            existing.notes = data.notes.strip()
+        checkin_obj = existing
+        await db.commit()
     await db.refresh(checkin_obj)
     return checkin_obj
 

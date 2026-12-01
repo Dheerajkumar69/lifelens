@@ -52,15 +52,18 @@ async def get_dashboard(
     count_result = await db.execute(count_stmt)
     days_tracked = count_result.scalar() or 0
 
-    # Single consolidated query for recent features (covers today, yesterday, and 30d trend)
-    feat_stmt = (
-        select(EngineeredFeatures)
-        .where(EngineeredFeatures.user_id == uid)
-        .order_by(EngineeredFeatures.date.desc())
-        .limit(31)
-    )
-    feat_result = await db.execute(feat_stmt)
-    recent_features = list(feat_result.scalars().all())
+    if days_tracked > 0:
+        # Single consolidated query for recent features (covers today, yesterday, and 30d trend)
+        feat_stmt = (
+            select(EngineeredFeatures)
+            .where(EngineeredFeatures.user_id == uid)
+            .order_by(EngineeredFeatures.date.desc())
+            .limit(31)
+        )
+        feat_result = await db.execute(feat_stmt)
+        recent_features = list(feat_result.scalars().all())
+    else:
+        recent_features = []
 
     today_features = recent_features[0] if recent_features else None
     ref_date = today_features.date if today_features else today
@@ -72,29 +75,32 @@ async def get_dashboard(
     yest_score = yest_features.life_score if yest_features and yest_features.life_score else life_score
     score_change = round(life_score - yest_score, 1)
 
-    # Get top insights for most recent available date — CRITICAL first
-    severity_order = case(
-        {"CRITICAL": 0, "WARNING": 1, "INFO": 2},
-        value=cast(Insight.severity, String),
-    )
-    insight_stmt = (
-        select(Insight)
-        .where(and_(Insight.user_id == uid, Insight.date == ref_date))
-        .order_by(severity_order.asc())
-        .limit(5)
-    )
-    insight_result = await db.execute(insight_stmt)
-    raw_insights = insight_result.scalars().all()
-    top_insights = [
-        {
-            "id": str(i.id),
-            "title": i.title,
-            "message": i.message,
-            "severity": i.severity.value if hasattr(i.severity, 'value') else i.severity,
-            "insight_type": i.insight_type.value if hasattr(i.insight_type, 'value') else i.insight_type,
-        }
-        for i in raw_insights
-    ]
+    if days_tracked > 0:
+        # Get top insights for most recent available date — CRITICAL first
+        severity_order = case(
+            {"CRITICAL": 0, "WARNING": 1, "INFO": 2},
+            value=cast(Insight.severity, String),
+        )
+        insight_stmt = (
+            select(Insight)
+            .where(and_(Insight.user_id == uid, Insight.date == ref_date))
+            .order_by(severity_order.asc())
+            .limit(5)
+        )
+        insight_result = await db.execute(insight_stmt)
+        raw_insights = insight_result.scalars().all()
+        top_insights = [
+            {
+                "id": str(i.id),
+                "title": i.title,
+                "message": i.message,
+                "severity": i.severity.value if hasattr(i.severity, 'value') else i.severity,
+                "insight_type": i.insight_type.value if hasattr(i.insight_type, 'value') else i.insight_type,
+            }
+            for i in raw_insights
+        ]
+    else:
+        top_insights = []
 
     # 30-day trend data from consolidated query (chronological order)
     trend_data = [

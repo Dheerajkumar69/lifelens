@@ -189,9 +189,11 @@ class GeminiService:
                 async with httpx.AsyncClient(timeout=timeout) as client:
                     response = await client.post(
                         url,
-                        params={"key": api_key},
                         json=payload,
-                        headers={"Content-Type": "application/json"},
+                        headers={
+                            "Content-Type": "application/json",
+                            "x-goog-api-key": api_key,
+                        },
                     )
 
                     if response.status_code == 200:
@@ -263,9 +265,12 @@ class GeminiService:
                 async with client.stream(
                     "POST",
                     url,
-                    params={"key": api_key, "alt": "sse"},
+                    params={"alt": "sse"},
                     json=payload,
-                    headers={"Content-Type": "application/json"},
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": api_key,
+                    },
                 ) as resp:
                     if resp.status_code != 200:
                         logger.warning(f"Gemini streaming failed with HTTP {resp.status_code}")

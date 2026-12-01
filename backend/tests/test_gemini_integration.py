@@ -213,11 +213,16 @@ class TestGeminiApiExecution:
 
 @pytest.mark.asyncio
 class TestGeminiStatusEndpoint:
-    async def test_status_endpoint_returns_json(self, client: AsyncClient):
+    async def test_status_endpoint_requires_auth(self, client: AsyncClient):
         resp = await client.get("/api/assistant/gemini/status")
+        assert resp.status_code == 401
+
+    async def test_status_endpoint_returns_json(self, client: AsyncClient, auth_headers: dict):
+        resp = await client.get("/api/assistant/gemini/status", headers=auth_headers)
         assert resp.status_code == 200
         data = resp.json()
         assert data["provider"] == "google_gemini"
         assert "is_configured" in data
         assert "model" in data
         assert "status" in data
+        assert data["api_key_status"] in ("Configured", "Not Set")

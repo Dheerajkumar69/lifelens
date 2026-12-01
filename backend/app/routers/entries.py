@@ -48,7 +48,7 @@ async def upload_csv(
             detail="File must be a .csv file."
         )
     result = await import_csv(db, user_id, file)
-
+    await db.commit()
     await invalidate_user_cache(user_id)
     return result
 
@@ -74,6 +74,9 @@ async def submit_entry(
     except Exception as e:
         logger.warning(f"Sync feature computation failed for {data.date}: {e}")
 
+    await db.commit()
+    await invalidate_user_cache(user_id)
+
     # Async: full ML pipeline — runs in Celery worker if broker is available,
     # otherwise falls back to FastAPI BackgroundTasks in non-test environments.
     dispatched = False
@@ -89,7 +92,6 @@ async def submit_entry(
         from app.tasks.ml_tasks import _async_full_pipeline
         background_tasks.add_task(_async_full_pipeline, user_id, str(data.date))
 
-    await invalidate_user_cache(user_id)
     return {"entry_id": str(entry.id), "message": "Entry submitted successfully."}
 
 
@@ -133,6 +135,7 @@ async def update_single_entry(
         await compute_and_store_features(db, user_id, entry_date)
     except Exception as e:
         logger.warning(f"Feature recompute after update failed: {e}")
+    await db.commit()
     await invalidate_user_cache(user_id)
     return _entry_to_response(entry)
 
@@ -145,6 +148,7 @@ async def delete_single_entry(
 ):
     """Delete a daily entry by date."""
     await delete_entry(db, user_id, entry_date)
+    await db.commit()
     await invalidate_user_cache(user_id)
     return {"message": "Entry deleted successfully."}
 

@@ -9,13 +9,17 @@ Fixes applied per audit:
 
 from app.ml.base import (
     MODELS_DIR,
+    _safe_model_dest,
+    _safe_user_segment,
+    atomic_write_bytes,
     ensure_local_model,
     generate_model_version,
+    safe_joblib_dump,
+    safe_joblib_load,
     save_model_artifact,
 )
 import json
 
-import joblib
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
@@ -110,12 +114,12 @@ def train_clustering_pipeline(df: pd.DataFrame, user_id: str) -> dict:
 
     label_map = label_clusters(pipe, X)
 
+    safe_uid = _safe_user_segment(user_id)
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    model_path  = MODELS_DIR / f"kmeans_{user_id}.joblib"
-    labels_path = MODELS_DIR / f"cluster_labels_{user_id}.json"
-    joblib.dump(pipe, model_path)
-    with open(labels_path, 'w') as f:
-        json.dump({str(k): v for k, v in label_map.items()}, f)
+    model_path = _safe_model_dest(f"kmeans_{safe_uid}.joblib")
+    labels_path = _safe_model_dest(f"cluster_labels_{safe_uid}.json")
+    safe_joblib_dump(pipe, model_path)
+    atomic_write_bytes(labels_path, json.dumps({str(k): v for k, v in label_map.items()}).encode("utf-8"))
 
     version = generate_model_version()
     meta = save_model_artifact(model_path, "kmeans", user_id, model_version=version)
@@ -137,16 +141,17 @@ def predict_cluster(df_row: pd.DataFrame, user_id: str) -> tuple[int, str]:
     Predict cluster for a single day.
     FIX: guards for missing labels file separately from missing model file.
     """
-    model_path  = MODELS_DIR / f"kmeans_{user_id}.joblib"
-    labels_path = MODELS_DIR / f"cluster_labels_{user_id}.json"
+    safe_uid = _safe_user_segment(user_id)
+    model_path = _safe_model_dest(f"kmeans_{safe_uid}.joblib")
+    labels_path = _safe_model_dest(f"cluster_labels_{safe_uid}.json")
 
-    if not ensure_local_model(model_path, user_id=user_id):
+    if not ensure_local_model(model_path, user_id=safe_uid):
         return -1, "Unknown"
 
-    pipe = joblib.load(model_path)
+    pipe = safe_joblib_load(model_path)
 
     # FIX: guard for missing labels file (model exists but labels were deleted)
-    if not ensure_local_model(labels_path, user_id=user_id):
+    if not ensure_local_model(labels_path, user_id=safe_uid):
         return -1, "Unknown"
 
     with open(labels_path) as f:

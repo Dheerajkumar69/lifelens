@@ -1,0 +1,184 @@
+# LifeLens Coolify Production Stack
+# Designed for multi-project Coolify servers:
+#   - Zero host port bindings (no 80/443/8000 conflicts with Coolify or other apps)
+#   - Isolated per-resource Docker network & scoped volumes (db/redis never interfere)
+#   - Coolify magic variables auto-generate secrets and wire service URLs
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lifelens
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      POSTGRES_DB: lifelens_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lifelens -d lifelens_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    command: ["uvicorn", "app.main:app", "--workers", "4", "--host", "0.0.0.0", "--port", "8000"]
+    expose:
+      - "8000"
+    volumes:
+      - model_data:/app/models
+    environment:
+      SERVICE_URL_API_8000: ${SERVICE_URL_API_8000}
+      DATABASE_URL: postgresql+asyncpg://lifelens:${SERVICE_PASSWORD_POSTGRES}@db:5432/lifelens_db
+      SQLALCHEMY_POOL_SIZE: ${SQLALCHEMY_POOL_SIZE:-10}
+      SQLALCHEMY_MAX_OVERFLOW: ${SQLALCHEMY_MAX_OVERFLOW:-20}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_RESULT_EXPIRES: ${CELERY_RESULT_EXPIRES:-86400}
+      SECRET_KEY: ${SECRET_KEY:-${SERVICE_HEX_64_SECRETKEY}}
+      FINANCIAL_WEBHOOK_SECRET: ${FINANCIAL_WEBHOOK_SECRET:-${SERVICE_HEX_64_WEBHOOKSECRET}}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      LLM_MODEL: ${LLM_MODEL:-gemini-1.5-pro}
+      ENVIRONMENT: production
+      DEBUG: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${SERVICE_URL_WEB_80}}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-${SERVICE_URL_WEB_80}}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-console}
+      EMAIL_FROM: ${EMAIL_FROM:-LifeLens AI <noreply@lifelens.ai>}
+      EMAIL_API_KEY: ${EMAIL_API_KEY:-}
+      RUN_MIGRATIONS: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    command: ["celery", "-A", "app.tasks.celery_app.celery_app", "worker", "--loglevel=info", "--concurrency=2", "-E"]
+    volumes:
+      - model_data:/app/models
+    environment:
+      DATABASE_URL: postgresql+asyncpg://lifelens:${SERVICE_PASSWORD_POSTGRES}@db:5432/lifelens_db
+      SQLALCHEMY_POOL_SIZE: ${SQLALCHEMY_POOL_SIZE:-10}
+      SQLALCHEMY_MAX_OVERFLOW: ${SQLALCHEMY_MAX_OVERFLOW:-20}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_RESULT_EXPIRES: ${CELERY_RESULT_EXPIRES:-86400}
+      SECRET_KEY: ${SECRET_KEY:-${SERVICE_HEX_64_SECRETKEY}}
+      FINANCIAL_WEBHOOK_SECRET: ${FINANCIAL_WEBHOOK_SECRET:-${SERVICE_HEX_64_WEBHOOKSECRET}}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      LLM_MODEL: ${LLM_MODEL:-gemini-1.5-pro}
+      ENVIRONMENT: production
+      DEBUG: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    command: ["celery", "-A", "app.tasks.celery_app.celery_app", "beat", "--loglevel=info"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://lifelens:${SERVICE_PASSWORD_POSTGRES}@db:5432/lifelens_db
+      REDIS_URL: redis://redis:6379/0
+      CELERY_RESULT_EXPIRES: ${CELERY_RESULT_EXPIRES:-86400}
+      SECRET_KEY: ${SECRET_KEY:-${SERVICE_HEX_64_SECRETKEY}}
+      FINANCIAL_WEBHOOK_SECRET: ${FINANCIAL_WEBHOOK_SECRET:-${SERVICE_HEX_64_WEBHOOKSECRET}}
+      ENVIRONMENT: production
+      DEBUG: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  flower:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    command: ["celery", "-A", "app.tasks.celery_app.celery_app", "flower", "--port=5555"]
+    expose:
+      - "5555"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://lifelens:${SERVICE_PASSWORD_POSTGRES}@db:5432/lifelens_db
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:-${SERVICE_HEX_64_SECRETKEY}}
+      FINANCIAL_WEBHOOK_SECRET: ${FINANCIAL_WEBHOOK_SECRET:-${SERVICE_HEX_64_WEBHOOKSECRET}}
+      ENVIRONMENT: production
+      DEBUG: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      redis:
+        condition: service_healthy
+      worker:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.web
+      args:
+        EXPO_PUBLIC_API_URL: ${EXPO_PUBLIC_API_URL:-${SERVICE_URL_API_8000}}
+    expose:
+      - "80"
+    environment:
+      SERVICE_URL_WEB_80: ${SERVICE_URL_WEB_80}
+    volumes:
+      - ./deploy/Caddyfile.coolify:/etc/caddy/Caddyfile:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  model_data:

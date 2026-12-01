@@ -120,14 +120,20 @@ class QueryCacheManager {
    * Invalidates all cache keys matching a prefix or pattern.
    */
   invalidate(pattern?: string): void {
+    this.generation += 1;
     if (!pattern) {
-      this.generation += 1;
       this.cache.clear();
+      this.inFlight.clear();
       return;
     }
     for (const key of this.cache.keys()) {
       if (key.startsWith(pattern) || key.includes(pattern)) {
         this.cache.delete(key);
+      }
+    }
+    for (const key of this.inFlight.keys()) {
+      if (key.startsWith(pattern) || key.includes(pattern)) {
+        this.inFlight.delete(key);
       }
     }
   }

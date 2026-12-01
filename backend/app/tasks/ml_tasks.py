@@ -13,6 +13,7 @@ Full pipeline triggered when a user submits a new daily entry:
 """
 
 import asyncio
+import logging
 import uuid
 from datetime import date, datetime, timezone
 
@@ -43,6 +44,8 @@ from app.ml.anomaly import (
 from app.ml.insight_engine import run_insight_engine, Severity, InsightType
 from app.cache.redis_client import invalidate_user_cache
 
+logger = logging.getLogger(__name__)
+
 
 def run_async(coro):
     """Helper to run async code from sync Celery tasks with clean engine connection teardown."""
@@ -68,10 +71,15 @@ def run_full_pipeline(self, user_id: str, entry_date_str: str):
     Full ML pipeline for one user after a new entry is submitted.
     Runs training OR inference depending on model age and data volume.
     """
+    import random
     try:
         run_async(_async_full_pipeline(user_id, entry_date_str))
+    except ValueError as exc:
+        logger.error("Permanent ValueError in run_full_pipeline for user_id=%s: %s", user_id, exc)
+        return
     except Exception as exc:
-        raise self.retry(countdown=60, exc=exc)
+        delay = min(300, (30 * (2 ** self.request.retries)) + random.randint(0, 15))
+        raise self.retry(countdown=delay, exc=exc)
 
 
 async def _async_full_pipeline(user_id: str, entry_date_str: str):
@@ -510,7 +518,7 @@ async def _pregenerate_briefings_async():
     from app.models.user import User
     from app.services.briefing_service import BriefingService
     async with AsyncSessionLocal() as db:
-        result = await db.execute(select(User.id))
+        result = await db.execute(select(User.id).where(User.is_active == True))  # noqa: E712
         user_ids = [row[0] for row in result.fetchall()]
 
         today = date.today()
@@ -532,7 +540,7 @@ async def _pregenerate_weekly_reviews_async():
     from app.models.user import User
     from app.services.briefing_service import BriefingService
     async with AsyncSessionLocal() as db:
-        result = await db.execute(select(User.id))
+        result = await db.execute(select(User.id).where(User.is_active == True))  # noqa: E712
         user_ids = [row[0] for row in result.fetchall()]
 
         today = date.today()

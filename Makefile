@@ -1,4 +1,4 @@
-.PHONY: up up-d down build logs api-shell db-shell test migrate upgrade worker expo
+.PHONY: up up-d down build logs api-shell db-shell test migrate upgrade worker expo prod-up prod-down prod-logs prod-backup
 
 # ── Docker (backend infra) ────────────────────────────────────────────────────
 
@@ -71,4 +71,26 @@ android:
 # iOS
 ios:
 	cd frontend && npx expo run:ios
+
+# ── Production VPS (Docker + Caddy HTTPS) ─────────────────────────────────────
+
+# Interactive first-time setup + deploy
+prod-setup:
+	./deploy/setup.sh
+
+# Build and start production stack
+prod-up:
+	docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+
+# Stop production stack
+prod-down:
+	docker compose -f docker-compose.prod.yml --env-file .env.prod down
+
+# Stream production logs
+prod-logs:
+	docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f
+
+# Backup production PostgreSQL database
+prod-backup:
+	./deploy/backup.sh
 

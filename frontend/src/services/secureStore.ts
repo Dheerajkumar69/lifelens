@@ -63,7 +63,6 @@ export const secureStorage = {
     try {
       if (isNativePlatform() && SecureStoreModule?.deleteItemAsync) {
         await SecureStoreModule.deleteItemAsync(key);
-        return;
       }
     } catch (err) {
       console.warn(

@@ -21,11 +21,15 @@ export function parseCsvStatementText(
   defaultCurrency = 'INR'
 ): SmsTransactionItem[] {
   if (!csvText || typeof csvText !== 'string') return [];
+  if (csvText.length > 5_000_000) {
+    throw new Error('CSV statement exceeds maximum supported size of 5MB.');
+  }
 
   const lines = csvText
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, 10_005);
 
   if (lines.length < 2) return [];
 
@@ -65,6 +69,7 @@ export function parseCsvStatementText(
       h.includes('merchant') ||
       h.includes('details')
   );
+  if (dateCol < 0 || descCol < 0) return [];
   const debitCol = headers.findIndex(
     (h) =>
       h.includes('debit') || h.includes('withdrawal') || h.includes('spent') || h.includes('dr')

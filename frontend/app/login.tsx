@@ -11,7 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { LoginScreen } from '@/src/features/auth/LoginScreen';
 import { authApi, checkBackendHealth, setBaseUrl } from '@/src/services/api';

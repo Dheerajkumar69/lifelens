@@ -139,20 +139,40 @@ export const assistantApi = {
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
+      const READ_TIMEOUT_MS = 30000;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
+      try {
+        while (true) {
+          let readTimer: ReturnType<typeof setTimeout> | undefined;
+          const { done, value } = await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+              readTimer = setTimeout(
+                () => reject(new Error('SSE stream read timed out.')),
+                READ_TIMEOUT_MS
+              );
+            }),
+          ]).finally(() => {
+            if (readTimer) clearTimeout(readTimer);
+          });
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
 
-        for (const line of lines) {
-          processLine(line, parseState);
+          for (const line of lines) {
+            processLine(line, parseState);
+          }
         }
-      }
-      if (buffer.trim()) {
-        processLine(buffer, parseState);
+        if (buffer.trim()) {
+          processLine(buffer, parseState);
+        }
+      } finally {
+        try {
+          await reader.cancel();
+        } catch {
+          // ignore reader cancel error
+        }
       }
     } else {
       const fullText = await response.text();

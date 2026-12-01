@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, type Tabs } from 'expo-router';
 

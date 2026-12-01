@@ -392,6 +392,27 @@ class VoiceService {
       this.recording = null;
     }
 
+    if (this.webMediaRecorder && this.webMediaRecorder.state !== 'inactive') {
+      try {
+        this.webMediaRecorder.ondataavailable = null;
+        this.webMediaRecorder.onstop = null;
+        this.webMediaRecorder.stop();
+      } catch {
+        // ignore recorder stop error
+      }
+      this.webMediaRecorder = null;
+    }
+
+    if (this.webAudioContext) {
+      try {
+        await this.webAudioContext.close();
+      } catch {
+        // ignore audio context close error
+      }
+      this.webAudioContext = null;
+      this.webAnalyser = null;
+    }
+
     if (this.webMediaStream) {
       this.webMediaStream.getTracks().forEach((track) => track.stop());
       this.webMediaStream = null;
@@ -451,10 +472,14 @@ class VoiceService {
   }
 
   public async stopSpeaking(): Promise<void> {
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    } else {
-      await Speech.stop();
+    try {
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      } else {
+        await Speech.stop();
+      }
+    } catch {
+      // ignore TTS stop error
     }
     if (this.currentState === 'SPEAKING') {
       this.setState('IDLE');

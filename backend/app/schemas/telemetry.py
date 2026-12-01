@@ -9,7 +9,7 @@ from uuid import UUID
 # ============================================================================
 
 class TransactionCreate(BaseModel):
-    amount: float = Field(..., gt=0, description="Transaction amount in local currency (must be positive)")
+    amount: float = Field(..., gt=0, le=10_000_000, allow_inf_nan=False, description="Transaction amount in local currency (must be positive)")
     category: str = Field(..., min_length=1, max_length=50, description="Category (e.g. Food Delivery, Groceries, Transport)")
     merchant: str = Field(..., min_length=1, max_length=100, description="Merchant or payee name")
     timestamp: datetime = Field(..., description="ISO 8601 transaction timestamp")
@@ -103,7 +103,7 @@ class FocusSessionCreate(BaseModel):
     end_time: datetime = Field(..., description="End timestamp")
     duration_minutes: int = Field(..., gt=0, le=1440, description="Duration in minutes")
     self_reported_focus: int = Field(..., ge=1, le=5, description="Self-reported focus quality (1=distracted, 5=deep flow)")
-    distraction_count: int = Field(0, ge=0, description="Number of interruptions / context switches")
+    distraction_count: int = Field(0, ge=0, le=1000, description="Number of interruptions / context switches")
     task_completed: Optional[bool] = Field(False, description="Whether a key deliverable/task was completed")
     notes: Optional[str] = Field(None, max_length=1000, description="Reflection notes on session")
 
@@ -111,8 +111,12 @@ class FocusSessionCreate(BaseModel):
     @classmethod
     def end_time_after_start(_cls, v, info):
         start = info.data.get("start_time")
-        if start and v < start:
-            raise ValueError("end_time must be equal to or after start_time")
+        if start:
+            end, begin = v, start
+            if (end.tzinfo is None) != (begin.tzinfo is None):
+                end, begin = end.replace(tzinfo=None), begin.replace(tzinfo=None)
+            if end < begin:
+                raise ValueError("end_time must be equal to or after start_time")
         return v
 
 
@@ -177,7 +181,7 @@ class HabitLogCreate(BaseModel):
     habit_id: UUID = Field(..., description="UUID of the habit")
     date: date_type = Field(..., description="Date of the log entry")
     completed: bool = Field(True, description="Whether the habit was completed")
-    value: float = Field(1.0, ge=0, description="Quantitative value completed (default 1.0)")
+    value: float = Field(1.0, ge=0, le=1_000_000, allow_inf_nan=False, description="Quantitative value completed (default 1.0)")
     notes: Optional[str] = Field(None, max_length=500, description="Optional notes")
 
     @field_validator("date")
@@ -221,7 +225,7 @@ class HabitWithStreakResponse(BaseModel):
 # ============================================================================
 
 class SleepIntervalCreate(BaseModel):
-    stage: str = Field(..., description="CORE, DEEP, REM, AWAKE, or IN_BED")
+    stage: str = Field(..., min_length=1, max_length=20, description="CORE, DEEP, REM, AWAKE, or IN_BED")
     start_time: datetime = Field(..., description="Start timestamp")
     end_time: datetime = Field(..., description="End timestamp")
     duration_minutes: int = Field(..., ge=0, description="Duration in minutes")
@@ -292,8 +296,8 @@ class WorkoutSessionCreate(BaseModel):
     start_time: datetime = Field(..., description="Start timestamp")
     end_time: datetime = Field(..., description="End timestamp")
     duration_minutes: int = Field(..., gt=0, le=1440, description="Duration in minutes")
-    calories_burned: Optional[int] = Field(None, ge=0, description="Calories burned (kCal)")
-    steps: Optional[int] = Field(None, ge=0, description="Estimated steps")
+    calories_burned: Optional[int] = Field(None, ge=0, le=20_000, description="Calories burned (kCal)")
+    steps: Optional[int] = Field(None, ge=0, le=200_000, description="Estimated steps")
     intensity: Optional[str] = Field("MODERATE", max_length=20, description="LOW, MODERATE, VIGOROUS")
     notes: Optional[str] = Field(None, max_length=1000)
 
@@ -301,8 +305,13 @@ class WorkoutSessionCreate(BaseModel):
     @classmethod
     def end_time_after_start(_cls, v, info):
         start = info.data.get("start_time")
-        if start and v < start:
-            raise ValueError("end_time must be after or equal to start_time")
+        if start:
+            end, begin = v, start
+            if (end.tzinfo is None) != (begin.tzinfo is None):
+                end, begin = end.replace(tzinfo=None), begin.replace(tzinfo=None)
+            delta = (end - begin).total_seconds()
+            if delta < 60:
+                raise ValueError("workout duration between start_time and end_time must be at least 1 minute")
         return v
 
 

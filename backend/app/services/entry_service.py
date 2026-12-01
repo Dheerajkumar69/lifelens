@@ -232,9 +232,10 @@ async def import_csv(
             bedtime_val = None
             if validated.sleep_bedtime:
                 try:
-                    bedtime_val = datetime.strptime(validated.sleep_bedtime, "%H:%M").time()
+                    bedtime_val = datetime.strptime(validated.sleep_bedtime.strip(), "%H:%M").time()
                 except Exception:
-                    bedtime_val = None
+                    errors.append({"row": int(idx) + 1, "error": f"Invalid sleep_bedtime '{validated.sleep_bedtime}' (expected HH:MM)."})
+                    continue
 
             entry = DailyEntry(
                 user_id=uid,
@@ -265,7 +266,14 @@ async def import_csv(
         except Exception as e:
             errors.append({"row": int(idx) + 1, "error": str(e)})
 
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="One or more entries in the CSV conflict with existing dates.",
+        )
 
     # Compute features for every imported day, not just today, so historical
     # rows are immediately usable by analytics and ML.

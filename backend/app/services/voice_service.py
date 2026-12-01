@@ -153,7 +153,7 @@ async def transcribe_audio(
                 }
                 resp = await client.post(
                     gemini_url,
-                    params={"key": settings.GEMINI_API_KEY},
+                    headers={"x-goog-api-key": settings.GEMINI_API_KEY},
                     json=payload,
                 )
                 if resp.status_code == 200:
@@ -170,6 +170,8 @@ async def transcribe_audio(
                                     duration_seconds=round(max(1.0, len(file_bytes) / 32000.0), 2),
                                     confidence=0.92,
                                 )
+                else:
+                    logger.warning("Gemini STT returned HTTP %s", resp.status_code)
         except Exception as exc:
             logger.warning("Gemini STT failed: %s", type(exc).__name__)
 
@@ -200,6 +202,14 @@ async def synthesize_speech(
 
     settings = get_settings()
 
+    allowed_voices = {"alloy", "echo", "fable", "onyx", "nova", "shimmer"}
+    selected_voice = (voice or "alloy").strip().lower()
+    if selected_voice not in allowed_voices:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Invalid voice '{voice}'. Must be one of: {sorted(allowed_voices)}.",
+        )
+
     # 1. Attempt OpenAI TTS API if key is configured and httpx available
     if settings.OPENAI_API_KEY and httpx is not None:
         try:
@@ -211,7 +221,7 @@ async def synthesize_speech(
                 payload = {
                     "model": "tts-1",
                     "input": cleaned[:4096],
-                    "voice": voice or "alloy",
+                    "voice": selected_voice,
                     "response_format": "mp3",
                     "speed": eff_speed,
                 }
@@ -232,8 +242,9 @@ async def synthesize_speech(
                         tts_available=True,
                         unavailable_reason=None,
                     )
+                logger.warning("OpenAI TTS returned HTTP %s", resp.status_code)
         except Exception as exc:
-            logger.warning("Gemini STT failed: %s", type(exc).__name__)
+            logger.warning("OpenAI TTS failed: %s", type(exc).__name__)
 
     # 2. No silent WAV fallback: report TTS unavailability explicitly
     return VoiceSynthesizeResponse(

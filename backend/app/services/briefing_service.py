@@ -8,6 +8,7 @@ and natural language briefing synthesis for daily mornings and weekly retrospect
 from __future__ import annotations
 import asyncio
 import json
+import logging
 import uuid
 from datetime import date, datetime, timedelta
 from typing import Optional, List, Dict, Any
@@ -57,6 +58,8 @@ from app.ml.insight_synthesizer import (
     generate_morning_briefing,
     generate_weekly_review_story,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _to_uuid(uid: Any) -> uuid.UUID:
@@ -299,8 +302,12 @@ class BriefingService:
                 new_b.payload_json = json.dumps(response)
                 new_b.is_read = False
                 await db.commit()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to persist daily morning briefing for user_id=%s: %s", user_id, exc)
+                try:
+                    await db.rollback()
+                except Exception:
+                    pass
 
         return response
 
@@ -475,8 +482,12 @@ class BriefingService:
                 new_b.payload_json = json.dumps(response)
                 new_b.is_read = False
                 await db.commit()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to persist daily morning briefing for user_id=%s: %s", user_id, exc)
+                try:
+                    await db.rollback()
+                except Exception:
+                    pass
 
         return response
 

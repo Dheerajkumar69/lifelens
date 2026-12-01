@@ -31,7 +31,7 @@ services:
     volumes:
       - model_data:/app/models
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       DATABASE_URL: postgresql+asyncpg://lifelens:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/lifelens_db
       SQLALCHEMY_POOL_SIZE: ${SQLALCHEMY_POOL_SIZE:-10}
@@ -144,6 +144,29 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.web
+      args:
+        EXPO_PUBLIC_API_URL: ${EXPO_PUBLIC_API_URL:?EXPO_PUBLIC_API_URL is required}
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN is required}
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   model_data:
+  caddy_data:
+  caddy_config:

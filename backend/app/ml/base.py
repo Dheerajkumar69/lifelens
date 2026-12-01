@@ -77,11 +77,103 @@ def _get_s3_client():
     return boto3.client("s3", **kwargs)
 
 
+def _safe_user_segment(user_id: str) -> str:
+    """Validate user_id is a safe single path segment (no slashes or traversal)."""
+    cleaned = str(user_id).strip()
+    if not cleaned or "/" in cleaned or "\\" in cleaned or ".." in cleaned:
+        raise ValueError(f"Unsafe user_id path segment: {user_id!r}")
+    return cleaned
+
+
+def _safe_model_dest(filename: str) -> Path:
+    """Resolve a model filename strictly inside MODELS_DIR."""
+    if not filename or "/" in filename or "\\" in filename or filename in (".", ".."):
+        raise ValueError(f"Unsafe model filename: {filename!r}")
+    dest = (MODELS_DIR / filename).resolve()
+    base = MODELS_DIR.resolve()
+    if not dest.is_relative_to(base) or dest == base:
+        raise ValueError(f"Model path escapes MODELS_DIR: {filename!r}")
+    return dest
+
+
+def _file_sha256(path: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def atomic_write_bytes(target_path: Path, data: bytes) -> None:
+    """Atomically write bytes via a sibling temp file and os.replace."""
+    import os
+    import tempfile
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(target_path.parent), prefix=f".{target_path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, target_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def verify_model_artifact_integrity(local_path: Path) -> bool:
+    """Verify artifact SHA-256 against its .meta.json sidecar if sha256 is recorded."""
+    meta_path = _metadata_path(local_path)
+    if not meta_path.exists():
+        return True
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        expected_hash = meta.get("sha256")
+        if not expected_hash:
+            return True
+        return _file_sha256(local_path) == expected_hash
+    except Exception as exc:
+        logger.warning("Model integrity check failed for %s: %s", local_path.name, exc)
+        return False
+
+
+def safe_joblib_dump(obj: Any, target_path: Path) -> None:
+    """Atomically serialize a model artifact via temp file + os.replace."""
+    import os
+    import tempfile
+    import joblib
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(target_path.parent), prefix=f".{target_path.name}.", suffix=".tmp")
+    os.close(fd)
+    try:
+        joblib.dump(obj, tmp_name)
+        os.replace(tmp_name, target_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def safe_joblib_load(local_path: Path) -> Any:
+    """Verify artifact integrity before deserializing with joblib.load."""
+    if not verify_model_artifact_integrity(local_path):
+        raise ValueError(f"Model artifact integrity verification failed: {local_path.name}")
+    import joblib
+    return joblib.load(local_path)
+
+
 def _s3_key(user_id: str, filename: str, version: str | None = None) -> str:
+    safe_uid = _safe_user_segment(user_id)
     prefix = getattr(get_settings(), "ML_S3_PREFIX", "lifelens-models").strip("/")
     if version:
-        return f"{prefix}/{user_id}/versions/{version}/{filename}"
-    return f"{prefix}/{user_id}/{filename}"
+        return f"{prefix}/{safe_uid}/versions/{version}/{filename}"
+    return f"{prefix}/{safe_uid}/{filename}"
 
 
 def save_model_artifact(
@@ -97,16 +189,18 @@ def save_model_artifact(
     """
     ts = trained_at or datetime.now(timezone.utc)
     version = model_version or generate_model_version(ts)
+    sha256 = _file_sha256(local_path) if local_path.exists() else None
     meta = {
         "model_version": version,
         "trained_at": ts.isoformat(),
         "model_type": model_type,
         "user_id": str(user_id),
         "filename": local_path.name,
+        "sha256": sha256,
     }
 
     meta_path = _metadata_path(local_path)
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    atomic_write_bytes(meta_path, json.dumps(meta, indent=2).encode("utf-8"))
 
     if _is_s3_enabled():
         bucket = get_settings().ML_S3_BUCKET
@@ -194,7 +288,12 @@ def sync_models_from_storage() -> dict[str, Any]:
                 if not key or "/versions/" in key or key.endswith("/"):
                     continue
                 filename = key.rsplit("/", 1)[-1]
-                dest = MODELS_DIR / filename
+                try:
+                    dest = _safe_model_dest(filename)
+                except ValueError as exc:
+                    errors += 1
+                    logger.warning("Skipping unsafe S3 model key %s: %s", key, exc)
+                    continue
                 if dest.exists():
                     skipped += 1
                     continue
