@@ -59,13 +59,19 @@ def categorize_merchant(desc: str) -> tuple[str, bool]:
 
 
 def compute_deterministic_transaction_hash(
-    amount: float, merchant: str, timestamp_str: str, ref_number: str | None = None
+    amount: float,
+    merchant: str,
+    timestamp_str: str,
+    ref_number: str | None = None,
+    occurrence: int = 0,
 ) -> str:
     """Generates a stable 32-character SHA-256 hash for deduplication."""
     clean_merchant = re.sub(r"[^a-zA-Z0-9]", "", merchant.lower())
     clean_ref = (ref_number or "").strip().lower()
     date_part = timestamp_str[:10] if len(timestamp_str) >= 10 else timestamp_str
     raw_key = f"{round(float(amount), 2)}_{clean_merchant}_{date_part}_{clean_ref}"
+    if occurrence > 0:
+        raw_key = f"{raw_key}_#{occurrence}"
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:32]
 
 
@@ -113,12 +119,49 @@ def parse_csv_statement(csv_text: str) -> list[dict[str, Any]]:
     headers = [c.strip().lower() for c in rows[header_idx]]
     date_col = next((i for i, h in enumerate(headers) if "date" in h), 0)
     desc_col = next((i for i, h in enumerate(headers) if any(k in h for k in ("desc", "narration", "particulars", "merchant", "details"))), 1)
-    debit_col = next((i for i, h in enumerate(headers) if any(k in h for k in ("debit", "withdrawal", "spent", "dr"))), None)
+    debit_col = next(
+        (
+            i
+            for i, h in enumerate(headers)
+            if any(k in h for k in ("debit", "withdrawal", "spent")) or re.search(r"\bdr\b", h)
+        ),
+        None,
+    )
     amount_col = next((i for i, h in enumerate(headers) if "amount" in h), None)
     type_col = next((i for i, h in enumerate(headers) if "type" in h or "cr/dr" in h), None)
 
+    # Detect whether single-amount column uses signed values (negative=debit, positive=credit)
+    # and whether slash-dates in this file are US MM/DD/YYYY vs DD/MM/YYYY.
+    data_rows = rows[header_idx + 1:]
+    has_signed_amounts = False
+    prefer_us_dates = False
+    for row in data_rows:
+        if not row or len(row) <= max(date_col, desc_col):
+            continue
+        if debit_col is None and amount_col is not None and amount_col < len(row):
+            s = re.sub(r"(?i)\brs\.?\s*", "", row[amount_col].strip()).replace(",", "").replace("$", "").replace("₹", "").strip()
+            try:
+                if float(s) < 0:
+                    has_signed_amounts = True
+            except ValueError:
+                pass
+        rd = row[date_col].strip().split()[0] if row[date_col].strip() else ""
+        m_slash = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", rd)
+        if m_slash:
+            p1, p2 = int(m_slash.group(1)), int(m_slash.group(2))
+            if p2 > 12 and p1 <= 12:
+                prefer_us_dates = True
+
+    slash_formats = (
+        ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y")
+        if prefer_us_dates
+        else ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y", "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y")
+    )
+    slash_date_only = ("%m/%d/%Y", "%d/%m/%Y") if prefer_us_dates else ("%d/%m/%Y", "%m/%d/%Y")
+
+    seen_tx_counts: dict[tuple[float, str, str], int] = {}
     results = []
-    for row in rows[header_idx + 1:]:
+    for row in data_rows:
         if not row or len(row) <= max(date_col, desc_col):
             continue
         raw_date = row[date_col].strip()
@@ -136,6 +179,9 @@ def parse_csv_statement(csv_text: str) -> list[dict[str, Any]]:
             if type_col is not None and type_col < len(row):
                 t_val = row[type_col].strip().lower()
                 is_debit = "dr" in t_val or "debit" in t_val
+            elif has_signed_amounts:
+                # Single-amount signed CSV (e.g. Chase/Citi without Type): positive rows are credits
+                is_debit = False
 
         clean_amt_str = re.sub(r"(?i)\brs\.?\s*", "", raw_amount_str).replace(",", "").replace("$", "").replace("₹", "").strip()
         try:
@@ -157,17 +203,13 @@ def parse_csv_statement(csv_text: str) -> list[dict[str, Any]]:
             "%Y-%m-%d %H:%M",
             "%Y-%m-%dT%H:%M:%S",
             "%Y-%m-%d",
-            "%d/%m/%Y %H:%M:%S",
-            "%d/%m/%Y %H:%M",
-            "%d/%m/%Y",
+            *slash_formats,
             "%d-%m-%Y %H:%M:%S",
             "%d-%m-%Y %H:%M",
             "%d-%m-%Y",
             "%d-%b-%Y %H:%M:%S",
             "%d-%b-%Y",
             "%d %b %Y",
-            "%m/%d/%Y %H:%M:%S",
-            "%m/%d/%Y",
         ):
             try:
                 parsed_dt = datetime.strptime(raw_date, fmt).replace(tzinfo=timezone.utc)
@@ -177,7 +219,7 @@ def parse_csv_statement(csv_text: str) -> list[dict[str, Any]]:
 
         if not parsed_dt and " " in raw_date:
             raw_date_part = raw_date.split()[0]
-            for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d-%b-%Y", "%d %b %Y", "%m/%d/%Y"):
+            for fmt in ("%Y-%m-%d", *slash_date_only, "%d-%m-%Y", "%d-%b-%Y", "%d %b %Y"):
                 try:
                     parsed_dt = datetime.strptime(raw_date_part, fmt).replace(tzinfo=timezone.utc)
                     break
@@ -189,7 +231,12 @@ def parse_csv_statement(csv_text: str) -> list[dict[str, Any]]:
             continue
 
         category, is_disc = categorize_merchant(raw_desc)
-        ext_id = compute_deterministic_transaction_hash(val, raw_desc, parsed_dt.isoformat())
+        occ_key = (round(val, 2), raw_desc.lower(), parsed_dt.date().isoformat())
+        occ = seen_tx_counts.get(occ_key, 0)
+        seen_tx_counts[occ_key] = occ + 1
+        ext_id = compute_deterministic_transaction_hash(
+            val, raw_desc, parsed_dt.isoformat(), occurrence=occ
+        )
 
         results.append({
             "amount": val,

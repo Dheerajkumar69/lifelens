@@ -113,14 +113,15 @@ export function parseCsvStatementText(
 
     const parsedDate = parseDateString(rawDate);
     if (!parsedDate) continue;
-    const { category, isDiscretionary } = categorizeMerchant(rawDesc);
-    const hash = generateDeterministicHash(num, rawDesc, parsedDate.slice(0, 10));
+    const cleanedMerchant = cleanMerchantDescription(rawDesc);
+    const { category, isDiscretionary } = categorizeMerchant(cleanedMerchant);
+    const hash = generateDeterministicHash(num, cleanedMerchant, parsedDate.slice(0, 10));
 
     if (!seenHashes.has(hash)) {
       seenHashes.add(hash);
       results.push({
         amount: Math.round(num * 100) / 100,
-        merchant: cleanMerchantDescription(rawDesc),
+        merchant: cleanedMerchant,
         category,
         timestamp: parsedDate,
         is_discretionary: isDiscretionary,
@@ -179,7 +180,14 @@ function parseDateString(dateStr: string): string | null {
 
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
       const d = new Date(Date.UTC(year, month - 1, day, hour, min, sec));
-      if (!isNaN(d.getTime())) return d.toISOString();
+      if (
+        !isNaN(d.getTime()) &&
+        d.getUTCFullYear() === year &&
+        d.getUTCMonth() === month - 1 &&
+        d.getUTCDate() === day
+      ) {
+        return d.toISOString();
+      }
     }
   }
 

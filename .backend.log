@@ -1,0 +1,12 @@
+INFO:     Will watch for changes in these directories: ['/mnt/slow/actualprojects/lifelens/backend']
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [16318] using WatchFiles
+INFO:     Started server process [16334]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:38520 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38524 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38524 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38524 - "GET /api/auth/me HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:38524 - "POST /api/auth/refresh HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38524 - "GET /api/auth/me HTTP/1.1" 200 OK

@@ -92,13 +92,20 @@ docker compose -f docker-compose.prod.yml --env-file "$ENV_FILE" up -d --build
 
 echo
 echo "Waiting for API health check..."
+HEALTHY=false
 for i in $(seq 1 30); do
   if curl -sf http://127.0.0.1:8000/health >/dev/null 2>&1; then
     echo "API is healthy!"
+    HEALTHY=true
     break
   fi
   sleep 2
 done
+
+if [ "$HEALTHY" != "true" ]; then
+  echo "ERROR: API failed to become healthy within 60s. Check logs with: make prod-logs" >&2
+  exit 1
+fi
 
 echo
 echo "=========================================="

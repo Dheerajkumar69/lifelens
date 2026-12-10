@@ -202,13 +202,45 @@ export function generateSimulatedHealthMetrics(targetDate?: string): RawHealthMe
   };
 }
 
+const HEALTH_BATCH_CHUNK_SIZE = 90;
+
+async function ingestHealthInChunks(payloads: HealthIngestPayload[]): Promise<SyncResultResponse> {
+  if (payloads.length <= HEALTH_BATCH_CHUNK_SIZE) {
+    return await ingestionApi.ingestHealthBatch({ records: payloads });
+  }
+
+  let totalIngested = 0;
+  let totalDeduplicated = 0;
+  let totalUpdated = 0;
+  let lastResult: SyncResultResponse | null = null;
+
+  for (let i = 0; i < payloads.length; i += HEALTH_BATCH_CHUNK_SIZE) {
+    const chunk = payloads.slice(i, i + HEALTH_BATCH_CHUNK_SIZE);
+    const res = await ingestionApi.ingestHealthBatch({ records: chunk });
+    totalIngested += res.records_ingested;
+    totalDeduplicated += res.records_deduplicated;
+    totalUpdated += res.daily_entries_updated;
+    lastResult = res;
+  }
+
+  return {
+    success: lastResult?.success ?? true,
+    connector_type: lastResult?.connector_type ?? 'GOOGLE_HEALTH_CONNECT',
+    records_ingested: totalIngested,
+    records_deduplicated: totalDeduplicated,
+    daily_entries_updated: totalUpdated,
+    details: lastResult?.details,
+    synced_at: lastResult?.synced_at ?? new Date().toISOString(),
+  };
+}
+
 /**
  * Reads multi-day health data from Android Health Connect (including Google Fit)
  * and batch-ingests it into the LifeLens backend.
  */
 export async function syncHealthConnectRange(
   options: {
-    days?: number;
+    days?: number | 'all';
     googleFitOnly?: boolean;
   } = {}
 ): Promise<SyncResultResponse> {
@@ -217,10 +249,11 @@ export async function syncHealthConnectRange(
   const dailyMetrics = await readHealthConnectDays(days, googleFitOnly);
 
   if (dailyMetrics.length === 0) {
+    const rangeLabel = days === 'all' ? 'your entire Health Connect history' : `the last ${days} day(s)`;
     throw new Error(
       googleFitOnly
-        ? `No Google Fit records found in Health Connect for the last ${days} day(s). Ensure "Sync Fit with Health Connect" is enabled in Google Fit.`
-        : `No Health Connect records found for the last ${days} day(s).`
+        ? `No Google Fit records found in Health Connect for ${rangeLabel}. Ensure "Sync Fit with Health Connect" is enabled in Google Fit.`
+        : `No Health Connect records found for ${rangeLabel}.`
     );
   }
 
@@ -228,7 +261,7 @@ export async function syncHealthConnectRange(
   const payloads = dailyMetrics.map((m) =>
     normalizeHealthData(m, 'GOOGLE_HEALTH_CONNECT', sourceApp)
   );
-  return await ingestionApi.ingestHealthBatch({ records: payloads });
+  return await ingestHealthInChunks(payloads);
 }
 
 /**

@@ -199,15 +199,6 @@ jobs:
             exit 1
           fi
 
-      - name: Verify EXPO_TOKEN secret is configured
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::EXPO_TOKEN secret is not set. Add EXPO_TOKEN in GitHub Repository Secrets to submit builds."
-            exit 1
-          fi
-
       - name: Setup Expo and EAS CLI
         uses: expo/expo-github-action@v8
         with:
@@ -301,15 +292,6 @@ jobs:
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::error::EXPO_TOKEN secret is not set. Add EXPO_TOKEN in GitHub Repository Secrets to publish OTA updates."
-            exit 1
-          fi
-
-      - name: Verify EXPO_TOKEN secret is configured
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::EXPO_TOKEN secret is not set. Add EXPO_TOKEN in GitHub Repository Secrets to submit builds."
             exit 1
           fi
 

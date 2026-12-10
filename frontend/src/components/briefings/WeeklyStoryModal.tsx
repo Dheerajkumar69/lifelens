@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -39,6 +39,13 @@ export function WeeklyStoryModal({
   const insets = useSafeAreaInsets();
   const [exportedToast, setExportedToast] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   if (!story) return null;
 
@@ -72,7 +79,8 @@ export function WeeklyStoryModal({
         });
       }
       setExportedToast(true);
-      setTimeout(() => setExportedToast(false), 3000);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setExportedToast(false), 3000);
       Alert.alert('Report Exported', `Weekly review report exported as ${format.toUpperCase()}.`);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to export weekly review.';
@@ -97,7 +105,8 @@ export function WeeklyStoryModal({
                 message: `${story.title}\nAverage LifeScore: ${avgScore ?? '—'}/100 (${deltaSign}${delta})\n\nTop Wins:\n${story.top_wins.map((w) => `• ${w}`).join('\n')}\n\nTracked with LifeLens AI.`,
               });
               setExportedToast(true);
-              setTimeout(() => setExportedToast(false), 3000);
+              if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+              toastTimerRef.current = setTimeout(() => setExportedToast(false), 3000);
             } catch {
               // Handled gracefully
             }

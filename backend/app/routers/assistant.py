@@ -181,6 +181,10 @@ async def chat_stream_endpoint(
         finally:
             if not task.done():
                 task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
 
     return StreamingResponse(
         event_generator(),

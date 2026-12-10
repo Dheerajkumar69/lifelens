@@ -88,7 +88,7 @@ function calculateStreak(entries: DailyEntry[]): number {
       break;
     }
   }
-  return Math.max(streak, entries.length > 0 ? 1 : 0);
+  return streak;
 }
 
 export default function HistoryScreen() {
@@ -104,18 +104,21 @@ export default function HistoryScreen() {
       let startStr: string | undefined = undefined;
       const now = new Date();
 
+      const fmtLocal = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
       if (timeRange === '7D') {
         const d = new Date();
         d.setDate(now.getDate() - 7);
-        startStr = d.toISOString().split('T')[0];
+        startStr = fmtLocal(d);
       } else if (timeRange === '30D') {
         const d = new Date();
         d.setDate(now.getDate() - 30);
-        startStr = d.toISOString().split('T')[0];
+        startStr = fmtLocal(d);
       } else if (timeRange === '90D') {
         const d = new Date();
         d.setDate(now.getDate() - 90);
-        startStr = d.toISOString().split('T')[0];
+        startStr = fmtLocal(d);
       }
 
       const list = await entriesApi.listAll(startStr);

@@ -182,7 +182,7 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     df['productivity_score'] = np.round(np.minimum(prod_base + prod_bonus, 100.0), 2)
 
     # Finance: 30-day rolling average of PAST spend (shift(1) avoids look-ahead)
-    daily_spend_s = df['daily_spend'].astype(float)
+    daily_spend_s = pd.to_numeric(df['daily_spend'], errors='coerce').fillna(0.0).astype(float)
     df['spend_30d_avg'] = (
         daily_spend_s
         .rolling(window=30, min_periods=1)
@@ -246,7 +246,8 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
             # row has no history, so fill it with 0 rather than the full-series mean.
             lagged = series.shift(1)
             past_mean = series.expanding(min_periods=1).mean().shift(1)
-            df[lag_name] = lagged.fillna(past_mean).fillna(0.0).astype(float)
+            fallback_val = 5.0 if src_col == 'mood_score' else 0.0
+            df[lag_name] = lagged.fillna(past_mean).fillna(fallback_val).astype(float)
 
     # Ensure mood_score_lag1 always exists (engine references it even when mood not tracked)
     if 'mood_score_lag1' not in df.columns:

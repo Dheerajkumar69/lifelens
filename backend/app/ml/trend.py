@@ -8,6 +8,7 @@ Upgrades to LSTM in Phase 3 (90+ days).
 """
 
 import logging
+import math
 import warnings
 
 import numpy as np
@@ -101,13 +102,24 @@ def fit_arima(series: pd.Series, forecast_days: int = FORECAST_DAYS) -> dict:
             'stable'
         )
 
+        forecast_list = [float(v) for v in forecast.tolist()]
+        conf_lower_list = [float(v) for v in conf_int.iloc[:, 0].tolist()]
+        conf_upper_list = [float(v) for v in conf_int.iloc[:, 1].tolist()]
+        aic_val = float(result.aic)
+        if not (
+            math.isfinite(slope)
+            and math.isfinite(aic_val)
+            and all(math.isfinite(v) for v in forecast_list + conf_lower_list + conf_upper_list)
+        ):
+            return _fit_linear_trend(series, forecast_days, "ARIMA produced non-finite values")
+
         return {
-            'forecast':        [round(float(v), 2) for v in forecast.tolist()],
-            'conf_lower':      [round(float(v), 2) for v in conf_int.iloc[:, 0].tolist()],
-            'conf_upper':      [round(float(v), 2) for v in conf_int.iloc[:, 1].tolist()],
+            'forecast':        [round(v, 2) for v in forecast_list],
+            'conf_lower':      [round(v, 2) for v in conf_lower_list],
+            'conf_upper':      [round(v, 2) for v in conf_upper_list],
             'slope_per_day':   round(slope, 4),
             'trend_direction': trend_direction,
-            'aic':             round(float(result.aic), 2),
+            'aic':             round(aic_val, 2),
             'method':          'arima',
         }
     except ConvergenceWarning as cw:

@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 
 import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
@@ -56,8 +56,9 @@ function getFormattedDate(d: Date): string {
 
 export default function NewEntryScreen() {
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ date?: string }>();
 
-  // Date selection (default today)
+  // Date selection (default today, or param from Dashboard)
   const todayStr = useMemo(() => getFormattedDate(new Date()), []);
   const yesterdayStr = useMemo(() => {
     const yesterday = new Date();
@@ -65,7 +66,15 @@ export default function NewEntryScreen() {
     return getFormattedDate(yesterday);
   }, []);
 
-  const [date, setDate] = useState(todayStr);
+  const [date, setDate] = useState(() =>
+    typeof params.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : todayStr
+  );
+
+  useEffect(() => {
+    if (typeof params.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.date)) {
+      setDate(params.date);
+    }
+  }, [params.date]);
 
   // Sleep
   const [sleepHours, setSleepHours] = useState(7.5);
@@ -102,6 +111,7 @@ export default function NewEntryScreen() {
   const [existingEntry, setExistingEntry] = useState<DailyEntry | null>(null);
   const [prefilledFromYesterday, setPrefilledFromYesterday] = useState(false);
   const [hasEditedCategory, setHasEditedCategory] = useState(false);
+  const hasEditedCategoryRef = useRef(false);
   const [hasSubmittedOnce, setHasSubmittedOnce] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [conflictVisible, setConflictVisible] = useState(false);
@@ -167,7 +177,7 @@ export default function NewEntryScreen() {
         }
       } catch {
         // No existing entry for selected date (404) or offline — check yesterday for pre-fill
-        if (!cancelled && date === todayStr && !hasEditedCategory) {
+        if (!cancelled && date === todayStr && !hasEditedCategoryRef.current) {
           try {
             const yesterdayEntry = await entriesApi.getByDate(yesterdayStr);
             if (
@@ -188,7 +198,7 @@ export default function NewEntryScreen() {
     return () => {
       cancelled = true;
     };
-  }, [date, todayStr, yesterdayStr, hasEditedCategory]);
+  }, [date, todayStr, yesterdayStr]);
 
   const currentFormValues: DailyEntryFormValues = useMemo(
     () => ({
@@ -730,7 +740,7 @@ export default function NewEntryScreen() {
               label="Total Daily Spend"
               value={dailySpend}
               min={0}
-              max={5000}
+              max={1000000}
               step={5.0}
               isCurrency
               currencySymbol={getCurrencySymbol(userCurrency)}
@@ -752,6 +762,7 @@ export default function NewEntryScreen() {
                     key={cat}
                     onPress={() => {
                       setSpendCategory(cat);
+                      hasEditedCategoryRef.current = true;
                       setHasEditedCategory(true);
                       setPrefilledFromYesterday(false);
                     }}

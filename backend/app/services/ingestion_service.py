@@ -80,7 +80,12 @@ async def get_or_create_connectors(db: AsyncSession, user_id: str) -> list[DataC
             )
             db.add(conn)
             existing[c_type] = conn
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            res = await db.execute(stmt)
+            existing = {c.connector_type: c for c in res.scalars().all()}
 
     return list(existing.values())
 
@@ -166,7 +171,7 @@ async def _apply_health_record(
             if payload.calories_burned is not None:
                 entry.calories_burned = payload.calories_burned
             if payload.resting_heart_rate is not None:
-                entry.resting_heart_rate = payload.resting_heart_rate
+                entry.resting_heart_rate = int(round(payload.resting_heart_rate))
         else:
             entry = DailyEntry(
                 id=uuid.uuid4(),
@@ -178,7 +183,11 @@ async def _apply_health_record(
                 steps=payload.steps if payload.steps is not None else 0,
                 active_minutes=payload.active_minutes,
                 calories_burned=payload.calories_burned,
-                resting_heart_rate=payload.resting_heart_rate,
+                resting_heart_rate=(
+                    int(round(payload.resting_heart_rate))
+                    if payload.resting_heart_rate is not None
+                    else None
+                ),
                 screen_time_hours=0.0,
                 deep_work_hours=0.0,
                 daily_spend=0.0,
@@ -234,7 +243,14 @@ async def _apply_health_record(
         if stored_intervals and payload.auto_merge_daily_entry:
             await db.flush()
             await telemetry_service._rollup_sleep_intervals(
-                db, uid, payload.date, resting_hr=payload.resting_heart_rate
+                db,
+                uid,
+                payload.date,
+                resting_hr=(
+                    int(round(payload.resting_heart_rate))
+                    if payload.resting_heart_rate is not None
+                    else None
+                ),
             )
             entries_updated = 1
 
@@ -558,19 +574,27 @@ async def ingest_sms_transactions(
     ingested_count = 0
     dedup_count = 0
     affected_dates: set[date] = set()
+    seen_ext_ids: set[str] = set()
 
-    for item in payload.transactions:
-        # Check duplicate by external_id
-        dup_stmt = select(FinancialTransaction).where(
-            and_(
-                FinancialTransaction.user_id == uid,
-                FinancialTransaction.external_id == item.external_id,
+    candidate_ext_ids = {item.external_id.strip() for item in payload.transactions}
+    existing_ext_ids: set[str] = set()
+    if candidate_ext_ids:
+        existing_res = await db.execute(
+            select(FinancialTransaction.external_id).where(
+                and_(
+                    FinancialTransaction.user_id == uid,
+                    FinancialTransaction.external_id.in_(candidate_ext_ids),
+                )
             )
         )
-        dup_res = await db.execute(dup_stmt)
-        if dup_res.scalar_one_or_none():
+        existing_ext_ids = {r[0] for r in existing_res.all()}
+
+    for item in payload.transactions:
+        ext_id = item.external_id.strip()
+        if ext_id in seen_ext_ids or ext_id in existing_ext_ids:
             dedup_count += 1
             continue
+        seen_ext_ids.add(ext_id)
 
         tx = FinancialTransaction(
             id=uuid.uuid4(),
@@ -580,7 +604,7 @@ async def ingest_sms_transactions(
             merchant=item.merchant.strip(),
             timestamp=ensure_utc(item.timestamp),
             is_discretionary=item.is_discretionary,
-            external_id=item.external_id.strip(),
+            external_id=ext_id,
             source="SMS_PARSER",
             notes=item.notes.strip() if item.notes else None,
         )
@@ -724,19 +748,26 @@ async def ingest_statement_data(
     ingested_count = 0
     dedup_count = 0
     affected_dates: set[date] = set()
+    seen_ext_ids: set[str] = set()
 
-    for item in items:
-        # Check duplicate
-        dup_stmt = select(FinancialTransaction).where(
-            and_(
-                FinancialTransaction.user_id == uid,
-                FinancialTransaction.external_id == item.external_id,
+    candidate_ext_ids = {item.external_id for item in items}
+    existing_ext_ids: set[str] = set()
+    if candidate_ext_ids:
+        existing_res = await db.execute(
+            select(FinancialTransaction.external_id).where(
+                and_(
+                    FinancialTransaction.user_id == uid,
+                    FinancialTransaction.external_id.in_(candidate_ext_ids),
+                )
             )
         )
-        dup_res = await db.execute(dup_stmt)
-        if dup_res.scalar_one_or_none():
+        existing_ext_ids = {r[0] for r in existing_res.all()}
+
+    for item in items:
+        if item.external_id in seen_ext_ids or item.external_id in existing_ext_ids:
             dedup_count += 1
             continue
+        seen_ext_ids.add(item.external_id)
 
         db.add(item)
         ingested_count += 1
@@ -900,6 +931,11 @@ async def process_financial_webhook(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Webhook timestamp outside allowed 300s clock-skew window.",
             )
+    elif settings.ENVIRONMENT.strip().lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Missing X-Webhook-Timestamp header.",
+        )
 
     if not await _claim_webhook_delivery(raw_body, signature_header):
         logger.warning("Duplicate webhook replay blocked (ip=%s, user_id=%s)", client_ip, user_id)

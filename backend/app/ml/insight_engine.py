@@ -462,7 +462,7 @@ def _insight_to_summary(insight: InsightResult, data: dict) -> DailySummary:
             "Chronic sleep debt impairs memory consolidation, immune function, and mood regulation",
             "Set a hard bedtime 30 min earlier tonight and protect it for 7 days",
         ),
-        "Below-Optimal Sleep Average": (
+        "Below-Target Sleep Average": (
             f"Your 7-day sleep average is {_v(d,'sleep_7d_avg',0):.1f}h",
             "Even 30 extra minutes per night measurably improves alertness and cognitive performance",
             "Dim your screens at 10 PM and aim to be in bed by 11 PM tonight",

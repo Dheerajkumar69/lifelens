@@ -151,15 +151,16 @@ class NativeScreenTrackerManager {
   }
 
   private handleAppStateChange = async (nextState: AppStateStatus) => {
-    if (this.currentAppState.match(/inactive|background/) && nextState === 'active') {
+    const prevState = this.currentAppState;
+    this.currentAppState = nextState;
+    if (prevState.match(/inactive|background/) && nextState === 'active') {
       // Device unlocked / app brought to foreground
       this.activeStartTime = Date.now();
       await this.handleTransitionToActive();
-    } else if (this.currentAppState === 'active' && nextState.match(/inactive|background/)) {
+    } else if (prevState === 'active' && nextState.match(/inactive|background/)) {
       // App went to background
       await this.flushActiveDuration();
     }
-    this.currentAppState = nextState;
   };
 
   private async handleTransitionToActive(): Promise<void> {

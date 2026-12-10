@@ -23,6 +23,16 @@ def upgrade() -> None:
     # 1. Add columns to daily_entries
     op.add_column('daily_entries', sa.Column('resting_heart_rate', sa.Integer(), nullable=True))
     op.add_column('daily_entries', sa.Column('unlock_count', sa.Integer(), nullable=True))
+    op.create_check_constraint(
+        'ck_unlock_count_positive',
+        'daily_entries',
+        'unlock_count IS NULL OR unlock_count >= 0',
+    )
+    op.create_check_constraint(
+        'ck_resting_heart_rate_range',
+        'daily_entries',
+        'resting_heart_rate IS NULL OR (resting_heart_rate >= 30 AND resting_heart_rate <= 220)',
+    )
 
     # 2. Create sleep_intervals table
     op.create_table(

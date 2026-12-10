@@ -160,7 +160,9 @@ def compute_welch_ttest(
     # Try scipy if available
     try:
         from scipy import stats
-        res = stats.ttest_ind(treatment_values, baseline_values, equal_var=False)
+        clean_t = [float(v) for v in treatment_values if v is not None and math.isfinite(float(v))]
+        clean_b = [float(v) for v in baseline_values if v is not None and math.isfinite(float(v))]
+        res = stats.ttest_ind(clean_t, clean_b, equal_var=False)
         t_val = float(res.statistic) if not math.isnan(res.statistic) else 0.0
         p_val = float(res.pvalue) if not math.isnan(res.pvalue) else 1.0
         return round(t_val, 3), round(p_val, 4)

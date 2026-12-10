@@ -14,6 +14,7 @@ import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import { telemetryApi } from '@/src/services/api';
+import { getTodayIsoLocal } from '@/src/utils/entryValidation';
 import type { HabitWithStreak } from '@/src/types/api.types';
 
 interface HabitsMatrixProps {
@@ -48,7 +49,7 @@ export function HabitsMatrix({ onStreakUpdate }: HabitsMatrixProps) {
   }, [loadHabits]);
 
   const toggleHabitToday = async (habit: HabitWithStreak) => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayIsoLocal();
     const newStatus = !habit.completed_today;
 
     // Optimistic UI update

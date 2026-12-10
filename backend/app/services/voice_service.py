@@ -121,12 +121,17 @@ async def transcribe_audio(
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 audio_b64 = base64.b64encode(file_bytes).decode("utf-8")
-                mime = content_type or SUPPORTED_AUDIO_EXTENSIONS.get(
-                    filename[filename.rfind("."):].lower(), "audio/m4a"
+                ext = filename[filename.rfind("."):].lower() if "." in filename else ""
+                inferred_mime = SUPPORTED_AUDIO_EXTENSIONS.get(ext, "audio/m4a")
+                mime = (
+                    content_type
+                    if content_type and content_type.strip().lower() not in ("", "application/octet-stream", "binary/octet-stream")
+                    else inferred_mime
                 )
+                from app.services.gemini_service import gemini_service
                 gemini_url = (
                     f"https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"{settings.LLM_MODEL}:generateContent"
+                    f"{gemini_service.model_name}:generateContent"
                 )
                 payload = {
                     "contents": [
@@ -206,7 +211,7 @@ async def synthesize_speech(
     selected_voice = (voice or "alloy").strip().lower()
     if selected_voice not in allowed_voices:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=422,
             detail=f"Invalid voice '{voice}'. Must be one of: {sorted(allowed_voices)}.",
         )
 
@@ -285,7 +290,10 @@ async def process_voice_chat(
     )
     user_query = transcription.text.strip()
     if not user_query:
-        user_query = "What is my current LifeScore overview?"
+        raise HTTPException(
+            status_code=422,
+            detail="Could not transcribe any speech from the audio recording.",
+        )
 
     # 2. Process query through conversational telemetry engine
     chat_result = await assistant_service.process_user_message(

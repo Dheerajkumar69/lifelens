@@ -1,7 +1,12 @@
-from datetime import date as date_type, datetime
+from datetime import date as date_type, datetime, timedelta, timezone
 from typing import Optional, Any
 from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+def _max_client_local_date() -> date_type:
+    """Return the furthest valid local calendar date on Earth (UTC+14)."""
+    return (datetime.now(timezone.utc) + timedelta(hours=14)).date()
 
 
 class HealthSleepInterval(BaseModel):
@@ -52,7 +57,7 @@ class HealthIngestPayload(BaseModel):
     @field_validator("date")
     @classmethod
     def date_not_in_future(cls, v: date_type) -> date_type:
-        if v > date_type.today():
+        if v > _max_client_local_date():
             raise ValueError("date cannot be in the future")
         return v
 
@@ -81,7 +86,7 @@ class UsageIngestPayload(BaseModel):
     @field_validator("date")
     @classmethod
     def date_not_in_future(cls, v: date_type) -> date_type:
-        if v > date_type.today():
+        if v > _max_client_local_date():
             raise ValueError("date cannot be in the future")
         return v
 

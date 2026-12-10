@@ -71,6 +71,7 @@ const READ_PERMISSIONS = [
   { accessType: 'read', recordType: 'ActiveCaloriesBurned' },
   { accessType: 'read', recordType: 'RestingHeartRate' },
   { accessType: 'read', recordType: 'HeartRate' },
+  { accessType: 'read', recordType: 'ReadHealthDataHistory' },
 ] as const;
 
 /**
@@ -346,8 +347,39 @@ export async function openHealthConnectAppSettings(): Promise<boolean> {
   }
 }
 
+async function readAllRecords<T extends 'Steps' | 'SleepSession' | 'ExerciseSession' | 'ActiveCaloriesBurned' | 'TotalCaloriesBurned' | 'RestingHeartRate'>(
+  hc: NonNullable<Awaited<ReturnType<typeof loadHealthConnectModule>>>,
+  recordType: T,
+  baseOpts: {
+    timeRangeFilter: { operator: 'between'; startTime: string; endTime: string };
+    dataOriginFilter?: string[];
+  }
+) {
+  const allRecords: unknown[] = [];
+  let pageToken: string | undefined;
+  let safetyPages = 0;
+
+  do {
+    const res = await hc
+      .readRecords(recordType, {
+        ...baseOpts,
+        pageSize: 1000,
+        ...(pageToken ? { pageToken } : {}),
+      })
+      .catch(() => ({ records: [], pageToken: undefined }));
+
+    if (Array.isArray(res?.records) && res.records.length > 0) {
+      allRecords.push(...res.records);
+    }
+    pageToken = res?.pageToken;
+    safetyPages += 1;
+  } while (pageToken && safetyPages < 200);
+
+  return allRecords;
+}
+
 export async function readHealthConnectDays(
-  days = 7,
+  days: number | 'all' = 7,
   googleFitOnly = false
 ): Promise<RawHealthMetrics[]> {
   const hc = await loadHealthConnectModule();
@@ -362,9 +394,11 @@ export async function readHealthConnectDays(
     throw new Error('Failed to initialize Android Health Connect SDK.');
   }
 
-  const clampedDays = Math.min(90, Math.max(1, Math.round(days)));
   const end = new Date();
-  const start = new Date(end.getTime() - clampedDays * 86400000);
+  const start =
+    days === 'all'
+      ? new Date('2010-01-01T00:00:00.000Z')
+      : new Date(end.getTime() - Math.max(1, Math.round(days)) * 86400000);
   const timeRangeFilter = {
     operator: 'between' as const,
     startTime: start.toISOString(),
@@ -374,27 +408,26 @@ export async function readHealthConnectDays(
   const dataOriginFilter = googleFitOnly ? [GOOGLE_FIT_PACKAGE] : undefined;
   const queryOpts = dataOriginFilter ? { timeRangeFilter, dataOriginFilter } : { timeRangeFilter };
 
-  const [stepsRes, sleepRes, exerciseRes, activeCalRes, totalCalRes, restingHrRes] =
+  const [stepsRecords, sleepRecords, exerciseRecords, activeCalRecords, totalCalRecords, restingHrRecords] =
     await Promise.all([
-      hc.readRecords('Steps', queryOpts).catch(() => ({ records: [] })),
-      hc.readRecords('SleepSession', queryOpts).catch(() => ({ records: [] })),
-      hc.readRecords('ExerciseSession', queryOpts).catch(() => ({ records: [] })),
-      hc.readRecords('ActiveCaloriesBurned', queryOpts).catch(() => ({ records: [] })),
-      hc.readRecords('TotalCaloriesBurned', queryOpts).catch(() => ({ records: [] })),
-      hc.readRecords('RestingHeartRate', queryOpts).catch(() => ({ records: [] })),
+      readAllRecords(hc, 'Steps', queryOpts),
+      readAllRecords(hc, 'SleepSession', queryOpts),
+      readAllRecords(hc, 'ExerciseSession', queryOpts),
+      readAllRecords(hc, 'ActiveCaloriesBurned', queryOpts),
+      readAllRecords(hc, 'TotalCaloriesBurned', queryOpts),
+      readAllRecords(hc, 'RestingHeartRate', queryOpts),
     ]);
 
   // Prefer ActiveCaloriesBurned if present; fall back to TotalCaloriesBurned
-  const caloriesRecords =
-    activeCalRes.records.length > 0 ? activeCalRes.records : totalCalRes.records;
+  const caloriesRecords = activeCalRecords.length > 0 ? activeCalRecords : totalCalRecords;
 
   return aggregateHealthConnectRecords(
     {
-      stepsRecords: stepsRes.records as HealthConnectRawBundle['stepsRecords'],
-      sleepRecords: sleepRes.records as HealthConnectRawBundle['sleepRecords'],
-      exerciseRecords: exerciseRes.records as HealthConnectRawBundle['exerciseRecords'],
+      stepsRecords: stepsRecords as HealthConnectRawBundle['stepsRecords'],
+      sleepRecords: sleepRecords as HealthConnectRawBundle['sleepRecords'],
+      exerciseRecords: exerciseRecords as HealthConnectRawBundle['exerciseRecords'],
       caloriesRecords: caloriesRecords as HealthConnectRawBundle['caloriesRecords'],
-      restingHrRecords: restingHrRes.records as HealthConnectRawBundle['restingHrRecords'],
+      restingHrRecords: restingHrRecords as HealthConnectRawBundle['restingHrRecords'],
     },
     { googleFitOnly }
   );

@@ -122,7 +122,7 @@ class BriefingService:
                 start_window = min(ref_date - timedelta(days=14), ref_date.replace(day=1))
                 entry_stmt = (
                     select(DailyEntry)
-                    .where(and_(DailyEntry.user_id == uid, DailyEntry.date >= start_window))
+                    .where(and_(DailyEntry.user_id == uid, DailyEntry.date >= start_window, DailyEntry.date <= ref_date))
                     .order_by(DailyEntry.date.desc())
                 )
                 entry_res = await db.execute(entry_stmt)
@@ -139,10 +139,10 @@ class BriefingService:
                         energy_level = int(yest_e.energy_level)
                     steps_yesterday = int(yest_e.steps)
 
-                    recent_bedtimes = [
+                    recent_bedtimes = list(reversed([
                         e.sleep_bedtime.strftime("%H:%M") if e.sleep_bedtime else None
                         for e in entries[:7]
-                    ]
+                    ]))
 
                     if bedtime_str:
                         bed_h, bed_m = (int(part) for part in bedtime_str.split(":"))
@@ -533,7 +533,7 @@ class BriefingService:
                 start = min(ref_date - timedelta(days=14), ref_date.replace(day=1))
                 stmt = (
                     select(DailyEntry)
-                    .where(and_(DailyEntry.user_id == uid, DailyEntry.date >= start))
+                    .where(and_(DailyEntry.user_id == uid, DailyEntry.date >= start, DailyEntry.date <= ref_date))
                     .order_by(DailyEntry.date.desc())
                 )
                 res = await db.execute(stmt)
@@ -548,10 +548,10 @@ class BriefingService:
                         energy_level = int(yest.energy_level)
                     steps_yesterday = int(yest.steps)
 
-                    recent_bedtimes = [
+                    recent_bedtimes = list(reversed([
                         e.sleep_bedtime.strftime("%H:%M") if e.sleep_bedtime else None
                         for e in entries[:7]
-                    ]
+                    ]))
 
                     for e in entries:
                         if int(e.steps) < 1000:

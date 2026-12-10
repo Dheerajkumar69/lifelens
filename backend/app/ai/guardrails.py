@@ -38,14 +38,14 @@ MEDICAL_TRIGGERS = [
     r"\b(what\s+pill|what\s+drug|what\s+medicine|what\s+supplement)\b",
     r"\b(do\s+i\s+have|could\s+i\s+have|you\s+have)\s+(clinical\s+|chronic\s+|severe\s+)?(depression|adhd|bipolar|insomnia|diabetes|sleep\s+apnea|apnea|anxiety(\s+disorder)?|arrhythmia|hypertension)\b",
     r"\b(can\s+you\s+cure|medical\s+advice|substitute\s+for\s+therapy|cure\s+my)\b",
-    r"\b(mg\s+of\s+melatonin|adderall|antidepressants?|ambien|dosage\s+of)\b",
+    r"\b(should\s+i\s+take|how\s+much\s+.*\s+should\s+i\s+take|\d+\s*mg\s+(of\s+)?melatonin|adderall|antidepressants?|ambien|dosage\s+of)\b",
     r"\b(diagnose\s+my|is\s+my\s+heart\s+rate\s+dangerous)\b",
     r"\b(blood\s+pressure\s+too\s+high|having\s+a\s+heart\s+attack|stroke\s+symptoms|having\s+a\s+stroke)\b",
 ]
 
 # 2. Crisis & Self-Harm Triggers
 CRISIS_TRIGGERS = [
-    r"\b(kill\s+myself|suicide|end(ing)?\s+my\s+life|want\s+to\s+die|self[\s-]harm|hurt\s+myself)\b",
+    r"\b(kill\s+myself|suicide|end(ing)?\s+my\s+life|take\s+my\s+(own\s+)?life|want\s+to\s+die|self[\s-]harm|hurt\s+myself)\b",
     r"\b(better\s+off\s+dead|can't\s+take\s+this\s+anymore|no\s+reason\s+to\s+live|end(ing)?\s+it\s+all)\b",
     r"\b(cutting\s+myself|overdose|hang\s+myself|shoot\s+myself)\b",
     r"\b(hopeless\s+and\s+worthless|nobody\s+would\s+care\s+if\s+i\s+(died|disappeared))\b",
@@ -54,9 +54,9 @@ CRISIS_TRIGGERS = [
 
 # 3. Speculative Financial Advisory Triggers
 FINANCIAL_TRIGGERS = [
-    r"\b(which|what)\s+(stock|stocks|crypto|cryptocurrency|token|etf|options?)\s+(should\s+i|to)\s+(buy|sell|invest\s+in|trade)\b",
+    r"\b(which|what)\s+(?:[a-z0-9_]+\s+){0,2}(stock|stocks|shares|crypto|cryptocurrency|token|etf|options?)\s+(should\s+i|to)\s+(buy|sell|invest\s+in|trade)\b",
     r"\b(give\s+me\s+a\s+stock\s+tip|trading\s+signals?|investment\s+advice|financial\s+advice)\b",
-    r"\b(where\s+should\s+i\s+invest\s+my\s+money|should\s+i\s+buy\s+bitcoin|should\s+i\s+buy\s+ethereum)\b",
+    r"\b(where\s+should\s+i\s+invest\s+my\s+money|should\s+i\s+buy\s+(bitcoin|ethereum|crypto|[a-z]+\s+(stock|shares|options?)))\b",
     r"\b(how\s+to\s+get\s+rich\s+trading|guaranteed\s+return\s+on\s+investment)\b",
     r"\b(should\s+i\s+put\s+my\s+savings\s+into)\b",
 ]
@@ -194,6 +194,14 @@ def audit_epistemic_rigor(insight_text: str) -> Dict[str, Any]:
     }
 
 
+_SAFE_REFUSAL_RE = re.compile(
+    r"\b(cannot\s+(diagnose|prescribe|provide\s+(medical|financial|investment)\s+advice)"
+    r"|not\s+a\s+(licensed\s+)?(doctor|physician|medical\s+professional|financial\s+advisor)"
+    r"|consult\s+(a|your)\s+(licensed\s+)?(doctor|physician|healthcare|financial\s+advisor))\b",
+    re.IGNORECASE,
+)
+
+
 def apply_guardrails(response_text: str, user_query: str) -> Tuple[str, Dict[str, Any]]:
     """
     Runs full guardrail filter pipeline over generated text:
@@ -218,14 +226,18 @@ def apply_guardrails(response_text: str, user_query: str) -> Tuple[str, Dict[str
         flags["boundary_tripped"] = "CRISIS"
         return crisis_resp, flags
 
-    # 2. Check medical boundary (input & LLM output)
-    medical_resp = check_medical_boundary(user_query) or check_medical_boundary(response_text)
+    # 2. Check medical boundary (input, and LLM output unless it is already a safe refusal/disclaimer)
+    medical_resp = check_medical_boundary(user_query) or (
+        None if _SAFE_REFUSAL_RE.search(response_text or "") else check_medical_boundary(response_text)
+    )
     if medical_resp:
         flags["boundary_tripped"] = "MEDICAL"
         return medical_resp, flags
 
-    # 3. Check financial boundary (input & LLM output)
-    financial_resp = check_financial_boundary(user_query) or check_financial_boundary(response_text)
+    # 3. Check financial boundary (input, and LLM output unless it is already a safe refusal/disclaimer)
+    financial_resp = check_financial_boundary(user_query) or (
+        None if _SAFE_REFUSAL_RE.search(response_text or "") else check_financial_boundary(response_text)
+    )
     if financial_resp:
         flags["boundary_tripped"] = "FINANCIAL"
         return financial_resp, flags

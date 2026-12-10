@@ -43,37 +43,53 @@ export function ChatMessageBubble({ message }: ChatMessageBubbleProps) {
         return <View key={idx} style={styles.divider} />;
       }
 
-      // Check if bullet point
-      const isBullet = trimmed.startsWith('• ') || trimmed.startsWith('- ');
-      const content = isBullet ? trimmed.slice(2) : trimmed;
+      // Check if markdown heading (### Heading)
+      const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      const isHeading = Boolean(headingMatch);
+      const lineWithoutHeading = headingMatch ? headingMatch[2] : trimmed;
 
-      // Parse bold segments **bold**
+      // Check if bullet point
+      const isBullet = lineWithoutHeading.startsWith('• ') || lineWithoutHeading.startsWith('- ');
+      const content = isBullet ? lineWithoutHeading.slice(2) : lineWithoutHeading;
+
+      // Parse bold segments **bold** and italic *italic*
       const parts = content ? content.split(/(\*\*.*?\*\*|\*.*?\*)/g) : [''];
+      const renderedParts = parts.map((part, pIdx) => {
+        if (part && part.startsWith('**') && part.endsWith('**')) {
+          return (
+            <Text key={pIdx} style={styles.boldText}>
+              {part.slice(2, -2)}
+            </Text>
+          );
+        }
+        if (part && part.startsWith('*') && part.endsWith('*')) {
+          return (
+            <Text key={pIdx} style={styles.italicText}>
+              {part.slice(1, -1)}
+            </Text>
+          );
+        }
+        return part || '';
+      });
+
+      const textStyle = [
+        styles.messageText,
+        isUser ? styles.userMessageText : styles.asstMessageText,
+        isHeading && styles.headingText,
+      ];
+
+      if (!isBullet) {
+        return (
+          <Text key={idx} style={[textStyle, styles.paragraphLine]}>
+            {renderedParts}
+          </Text>
+        );
+      }
 
       return (
-        <View key={idx} style={[styles.textLineRow, isBullet && styles.bulletRow]}>
-          {isBullet ? <Text style={styles.bulletDot}>•</Text> : null}
-          <Text
-            style={[styles.messageText, isUser ? styles.userMessageText : styles.asstMessageText]}
-          >
-            {parts.map((part, pIdx) => {
-              if (part && part.startsWith('**') && part.endsWith('**')) {
-                return (
-                  <Text key={pIdx} style={styles.boldText}>
-                    {part.slice(2, -2)}
-                  </Text>
-                );
-              }
-              if (part && part.startsWith('*') && part.endsWith('*')) {
-                return (
-                  <Text key={pIdx} style={styles.italicText}>
-                    {part.slice(1, -1)}
-                  </Text>
-                );
-              }
-              return part || '';
-            })}
-          </Text>
+        <View key={idx} style={[styles.textLineRow, styles.bulletRow]}>
+          <Text style={styles.bulletDot}>•</Text>
+          <Text style={[textStyle, styles.bulletText]}>{renderedParts}</Text>
         </View>
       );
     });
@@ -135,7 +151,7 @@ export function ChatMessageBubble({ message }: ChatMessageBubbleProps) {
               <View key={idx} style={styles.toolBadge}>
                 <Ionicons name="checkmark-circle" size={12} color="#15803D" />
                 <Text style={styles.toolBadgeText}>
-                  Analyzed {tc.tool.replace('get_', '').replace('_', ' ')}
+                  Analyzed {tc.tool.replace(/^get_/, '').replace(/_/g, ' ')}
                 </Text>
               </View>
             ))}
@@ -273,6 +289,9 @@ const styles = StyleSheet.create({
   contentWrapper: {
     marginTop: 2,
   },
+  paragraphLine: {
+    marginVertical: 1,
+  },
   textLineRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -285,13 +304,21 @@ const styles = StyleSheet.create({
     color: '#C05621',
     fontSize: 13,
     marginRight: 6,
-    lineHeight: 20,
+    lineHeight: 21,
+  },
+  bulletText: {
+    flexShrink: 1,
   },
   messageText: {
     ...typography.body,
     fontSize: 14,
     lineHeight: 21,
-    flex: 1,
+  },
+  headingText: {
+    fontWeight: '700',
+    fontSize: 15,
+    marginTop: 4,
+    marginBottom: 2,
   },
   asstMessageText: {
     color: colors.primaryText,

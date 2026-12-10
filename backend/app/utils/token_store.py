@@ -6,7 +6,13 @@ Tokens are SHA-256 hashed before storage so raw tokens are never persisted in Re
 import hashlib
 import time
 
-from app.cache.redis_client import get_redis_client
+from app.cache.redis_client import get_redis_client, mark_redis_failure
+
+_GETDEL_LUA = (
+    "local v = redis.call('GET', KEYS[1]) "
+    "if v then redis.call('DEL', KEYS[1]) end "
+    "return v"
+)
 
 
 class TokenStore:
@@ -33,7 +39,7 @@ class TokenStore:
                 await client.setex(self._redis_key(digest), self.ttl_seconds, user_id)
                 return
             except Exception:
-                pass
+                mark_redis_failure()
 
         now = time.monotonic()
         expired = [k for k, (_, exp) in self._mem_tokens.items() if exp < now]
@@ -56,17 +62,17 @@ class TokenStore:
             try:
                 key = self._redis_key(digest)
                 if hasattr(client, "getdel"):
-                    user_id = await client.getdel(key)
-                    if user_id:
-                        return user_id
-                else:
-                    user_id = await client.get(key)
-                    if user_id:
-                        await client.delete(key)
-                        return user_id
-                return None
+                    try:
+                        user_id = await client.getdel(key)
+                        return user_id or None
+                    except Exception as exc:
+                        # Redis < 6.2 returns ResponseError for unknown command GETDEL; fall back to Lua
+                        if "unknown command" not in str(exc).lower():
+                            raise
+                user_id = await client.eval(_GETDEL_LUA, 1, key)
+                return user_id or None
             except Exception:
-                pass
+                mark_redis_failure()
 
         entry = self._mem_tokens.pop(digest, None)
         if not entry:

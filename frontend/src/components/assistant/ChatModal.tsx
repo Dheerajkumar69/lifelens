@@ -99,6 +99,7 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
   const [showSessionsDrawer, setShowSessionsDrawer] = useState(false);
   const [showVoiceModeModal, setShowVoiceModeModal] = useState(false);
   const flatListRef = useRef<FlatList>(null);
+  const hasAutoLoadedSessionRef = useRef(false);
 
   const loadInitialData = React.useCallback(async () => {
     try {
@@ -112,22 +113,25 @@ export function ChatModal({ visible, onClose, initialPrompt }: ChatModalProps) {
       }
       setSessions(fetchedSessions);
 
-      // Load most recent session if available and no active session
-      if (fetchedSessions.length > 0 && !currentSessionId) {
+      // Load most recent session once when modal opens if no active session
+      if (fetchedSessions.length > 0 && !hasAutoLoadedSessionRef.current) {
+        hasAutoLoadedSessionRef.current = true;
         loadSession(fetchedSessions[0].id, fetchedSessions[0].title);
       }
     } catch {
       // Graceful fallback
     }
-  }, [currentSessionId]);
+  }, []);
 
-  // Load sessions and starter prompts on mount
+  // Load sessions and starter prompts on mount / modal open
   useEffect(() => {
     if (visible) {
       loadInitialData();
       if (initialPrompt) {
         setInputText(initialPrompt);
       }
+    } else {
+      hasAutoLoadedSessionRef.current = false;
     }
   }, [visible, initialPrompt, loadInitialData]);
 

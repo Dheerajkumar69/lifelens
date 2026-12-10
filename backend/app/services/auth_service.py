@@ -12,7 +12,9 @@ from app.models.user import User
 from app.schemas.auth import UserRegister, TokenResponse, UserSettingsUpdate
 from app.utils.security import (
     hash_password,
+    hash_password_async,
     verify_password,
+    verify_password_async,
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
@@ -27,10 +29,13 @@ from app.services.email_service import (
     send_account_lockout_email,
     send_verification_email,
 )
-from app.cache.redis_client import invalidate_user_cache, get_redis_client
+from app.cache.redis_client import invalidate_user_cache, get_redis_client, mark_redis_failure
 
 logger = logging.getLogger("lifelens.auth")
 settings = get_settings()
+
+# Pre-computed dummy bcrypt hash used when email does not exist to prevent timing user-enumeration
+_DUMMY_BCRYPT_HASH = hash_password("lifelens-dummy-timing-guard-0000")
 
 EMAIL_VERIFY_TOKEN_TTL = 86400  # 24 hours
 verify_token_store = TokenStore(prefix="email_verify", ttl_seconds=EMAIL_VERIFY_TOKEN_TTL)
@@ -66,7 +71,7 @@ async def register_user(db: AsyncSession, data: UserRegister) -> TokenResponse:
     # Create user (token_version defaults to 0)
     user = User(
         email=normalized_email,
-        password_hash=hash_password(data.password),
+        password_hash=await hash_password_async(data.password),
         full_name=data.full_name,
         timezone=(data.timezone.strip() if data.timezone else "UTC"),
         monthly_budget=(round(float(data.monthly_budget), 2) if data.monthly_budget is not None else 35000.0),
@@ -116,7 +121,13 @@ async def authenticate_user(db: AsyncSession, email: str, password: str) -> Toke
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(password, user.password_hash):
+    password_ok = False
+    if user is not None:
+        password_ok = await verify_password_async(password, user.password_hash)
+    else:
+        await verify_password_async(password, _DUMMY_BCRYPT_HASH)
+
+    if not user or not password_ok:
         _, lock_seconds = await login_lockout.record_failure(normalized_email)
         if lock_seconds is not None:
             lock_minutes = max(1, (lock_seconds + 59) // 60)
@@ -204,8 +215,15 @@ async def revoke_refresh_token(refresh_token: str | None) -> None:
 
 
 async def get_user_by_id(db: AsyncSession, user_id: str) -> User:
-    """Get a user by their UUID. Raises 404 if not found."""
-    stmt = select(User).where(User.id == uuid.UUID(user_id))
+    """Get a user by their UUID. Raises 400/404 if invalid or not found."""
+    try:
+        user_uuid = uuid.UUID(str(user_id))
+    except (ValueError, AttributeError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid user identifier.",
+        )
+    stmt = select(User).where(User.id == user_uuid)
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
 
@@ -230,7 +248,7 @@ async def change_password(
     """
     user = await get_user_by_id(db, user_id)
 
-    if not verify_password(current_password, user.password_hash):
+    if not await verify_password_async(current_password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Current password is incorrect.",
@@ -244,7 +262,7 @@ async def change_password(
             detail=str(exc),
         )
 
-    user.password_hash = hash_password(new_password)
+    user.password_hash = await hash_password_async(new_password)
     # P7: Increment version to invalidate all existing sessions
     user.token_version = (user.token_version or 0) + 1
     await db.commit()
@@ -254,7 +272,7 @@ async def change_password(
         try:
             await client.delete(f"user_sess:{user_id}")
         except Exception:
-            pass
+            mark_redis_failure()
     await invalidate_user_cache(user_id)
 
 
@@ -271,7 +289,7 @@ async def delete_user(db: AsyncSession, user_id: str) -> None:
         try:
             await client.delete(f"user_sess:{user_id}")
         except Exception:
-            pass
+            mark_redis_failure()
     await invalidate_user_cache(user_id)
 
 

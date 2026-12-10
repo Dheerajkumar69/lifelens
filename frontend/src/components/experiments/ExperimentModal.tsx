@@ -54,18 +54,18 @@ export function ExperimentModal({
 
   useEffect(() => {
     if (visible) {
-      if (initialData) {
-        if (initialData.title) setTitle(initialData.title);
-        if (initialData.hypothesis) setHypothesis(initialData.hypothesis);
-        if (initialData.target_metric) {
-          setTargetMetric(initialData.target_metric);
-          const found = METRICS.find((m) => m.id === initialData.target_metric);
-          if (found) setDesiredDirection(found.defaultDir as 'INCREASE' | 'DECREASE');
-        }
-        if (initialData.desired_direction) setDesiredDirection(initialData.desired_direction);
-        if (initialData.intervention_rule) setInterventionRule(initialData.intervention_rule);
-        if (initialData.duration_days) setDurationDays(initialData.duration_days);
-      }
+      setTitle(initialData?.title ?? '');
+      setHypothesis(initialData?.hypothesis ?? '');
+      const metric = initialData?.target_metric ?? 'sleep_hours';
+      setTargetMetric(metric);
+      const found = METRICS.find((m) => m.id === metric);
+      setDesiredDirection(
+        initialData?.desired_direction ??
+          (found?.defaultDir as 'INCREASE' | 'DECREASE') ??
+          'INCREASE'
+      );
+      setInterventionRule(initialData?.intervention_rule ?? '');
+      setDurationDays(initialData?.duration_days ?? 7);
 
       // Fetch templates
       experimentsApi

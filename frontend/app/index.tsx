@@ -16,7 +16,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { authApi, checkBackendHealth, setBaseUrl } from '@/src/services/api';
+import { authApi, checkBackendHealth, getBaseUrl, setBaseUrl } from '@/src/services/api';
 import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
@@ -175,7 +175,7 @@ export default function RootIndex() {
           <Pressable
             style={styles.urlBox}
             onPress={() => {
-              setUrlInput(CONFIG.API_URL);
+              setUrlInput(getBaseUrl());
               setUrlModalVisible(true);
             }}
             accessibilityRole="button"
@@ -183,7 +183,7 @@ export default function RootIndex() {
           >
             <Ionicons name="link-outline" size={14} color={colors.textMuted} />
             <Text style={styles.urlText} numberOfLines={1}>
-              {CONFIG.API_URL}
+              {getBaseUrl()}
             </Text>
             <Ionicons
               name="pencil"

@@ -119,12 +119,17 @@ async def run_pipeline_with_session(
 
     # ── Life Score (already computed by request, just ensure up-to-date) ─
     row = today_row.iloc[0]
+    def _opt_num(val):
+        if val is None or pd.isna(val):
+            return None
+        return float(val)
+
     life_data = compute_life_score(
         sleep_score=float(row.get('sleep_score', 0)),
         productivity_score=float(row.get('productivity_score', 0)),
         activity_index=float(row.get('activity_index', 0)),
         finance_score=float(row.get('finance_score', 0)),
-        mood_score=row.get('mood_score'),
+        mood_score=_opt_num(row.get('mood_score')),
     )
 
     # ── Get or create EngineeredFeatures row ─────────────────────────
@@ -143,43 +148,52 @@ async def run_pipeline_with_session(
 
     # ── Clustering ───────────────────────────────────────────────────
     if has_enough:
-        needs_retrain = _should_retrain(user_id, 'kmeans')
-        if needs_retrain or not cluster_model_exists(user_id):
-            metrics = train_clustering_pipeline(df, user_id)
-            await _save_model_metadata(db, uid, 'kmeans', len(df), metrics)
+        try:
+            needs_retrain = _should_retrain(user_id, 'kmeans')
+            if needs_retrain or not cluster_model_exists(user_id):
+                metrics = train_clustering_pipeline(df, user_id)
+                await _save_model_metadata(db, uid, 'kmeans', len(df), metrics)
 
-        if cluster_model_exists(user_id):
-            cluster_id, cluster_name = predict_cluster(today_row, user_id)
-            feat_obj.cluster_label = cluster_id
-            feat_obj.cluster_name = cluster_name
+            if cluster_model_exists(user_id):
+                cluster_id, cluster_name = predict_cluster(today_row, user_id)
+                feat_obj.cluster_label = cluster_id
+                feat_obj.cluster_name = cluster_name
+        except Exception as exc:
+            logger.warning("Clustering step skipped for user_id=%s: %s", user_id, exc)
 
     # ── Regression ───────────────────────────────────────────────────
     if has_enough:
-        needs_retrain = _should_retrain(user_id, 'rf_regressor')
-        if needs_retrain or not rf_model_exists(user_id):
-            metrics = train_regression_pipeline(df, user_id)
-            await _save_model_metadata(db, uid, 'rf_regressor', len(df), metrics)
+        try:
+            needs_retrain = _should_retrain(user_id, 'rf_regressor')
+            if needs_retrain or not rf_model_exists(user_id):
+                metrics = train_regression_pipeline(df, user_id)
+                await _save_model_metadata(db, uid, 'rf_regressor', len(df), metrics)
 
-        if rf_model_exists(user_id):
-            pred = predict_tomorrow(today_row, user_id)
-            if pred:
-                feat_obj.predicted_productivity = pred.get('predicted_productivity')
-                feat_obj.pred_confidence_lower = pred.get('confidence_interval', {}).get('lower')
-                feat_obj.pred_confidence_upper = pred.get('confidence_interval', {}).get('upper')
+            if rf_model_exists(user_id):
+                pred = predict_tomorrow(today_row, user_id)
+                if pred:
+                    feat_obj.predicted_productivity = pred.get('predicted_productivity')
+                    feat_obj.pred_confidence_lower = pred.get('confidence_interval', {}).get('lower')
+                    feat_obj.pred_confidence_upper = pred.get('confidence_interval', {}).get('upper')
+        except Exception as exc:
+            logger.warning("Regression step skipped for user_id=%s: %s", user_id, exc)
 
     # ── Anomaly Detection ────────────────────────────────────────────
     if has_enough:
-        needs_retrain = _should_retrain(user_id, 'isolation_forest')
-        if needs_retrain or not anomaly_model_exists(user_id):
-            metrics = train_anomaly_detector(df, user_id)
-            await _save_model_metadata(db, uid, 'isolation_forest', len(df), metrics)
+        try:
+            needs_retrain = _should_retrain(user_id, 'isolation_forest')
+            if needs_retrain or not anomaly_model_exists(user_id):
+                metrics = train_anomaly_detector(df, user_id)
+                await _save_model_metadata(db, uid, 'isolation_forest', len(df), metrics)
 
-        if anomaly_model_exists(user_id):
-            anomaly_result = detect_anomaly(today_row, user_id, df)
-            feat_obj.anomaly_score = anomaly_result.get('anomaly_score')
-            feat_obj.is_anomaly = anomaly_result.get('is_anomaly', False)
-            feat_obj.anomaly_details = anomaly_result.get('feature_deviations') or {}
-            feat_obj.primary_anomaly_feature = anomaly_result.get('primary_anomaly_feature')
+            if anomaly_model_exists(user_id):
+                anomaly_result = detect_anomaly(today_row, user_id, df)
+                feat_obj.anomaly_score = anomaly_result.get('anomaly_score')
+                feat_obj.is_anomaly = anomaly_result.get('is_anomaly', False)
+                feat_obj.anomaly_details = anomaly_result.get('feature_deviations') or {}
+                feat_obj.primary_anomaly_feature = anomaly_result.get('primary_anomaly_feature')
+        except Exception as exc:
+            logger.warning("Anomaly detection step skipped for user_id=%s: %s", user_id, exc)
 
     feat_obj.computed_at = datetime.now(timezone.utc)
 
@@ -199,18 +213,18 @@ async def run_pipeline_with_session(
         'sleep_7d_avg': float(row.get('sleep_hours_7d_avg', row.get('sleep_hours', sleep_target_hours))),
         'sleep_7d_std': float(row.get('sleep_hours_7d_std', 0)),
         'screen_time_hours': float(row.get('screen_time_hours', 0)),
-        'social_media_hours': row.get('social_media_hours'),
+        'social_media_hours': _opt_num(row.get('social_media_hours')),
         'steps': int(row.get('steps', 0)),
         'steps_7d_avg': float(row.get('steps_7d_avg', step_goal)),
         'deep_work_hours': float(row.get('deep_work_hours', 0)),
         'productivity_score': float(row.get('productivity_score', 0)),
         'productivity_7d_avg': float(row.get('productivity_7d_avg', 50)),
-        'productivity_score_lag1': row.get('productivity_score_lag1'),
+        'productivity_score_lag1': _opt_num(row.get('productivity_score_lag1')),
         'spend_ratio': float(row.get('spend_ratio', 1.0)),
         'daily_spend': float(row.get('daily_spend', 0)),
-        'mood_score': row.get('mood_score'),
-        'mood_score_lag1': row.get('mood_score_lag1'),
-        'energy_level': row.get('energy_level'),
+        'mood_score': _opt_num(row.get('mood_score')),
+        'mood_score_lag1': _opt_num(row.get('mood_score_lag1')),
+        'energy_level': _opt_num(row.get('energy_level')),
         'distraction_level': float(row.get('distraction_level', 0)),
         'distraction_7d_avg': float(row.get('distraction_7d_avg', 0)),
         'is_anomaly': feat_obj.is_anomaly or False,

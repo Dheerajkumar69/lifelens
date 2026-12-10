@@ -30,12 +30,12 @@ export default function Root({ children }: { children: ReactNode }) {
 
 const responsiveBackground = `
 body {
-  background-color: #111214;
-  color: #FFFFFF;
+  background-color: #F7F1EF;
+  color: #242424;
 }
 @media (prefers-color-scheme: dark) {
   body {
-    background-color: #111214;
-    color: #FFFFFF;
+    background-color: #F7F1EF;
+    color: #242424;
   }
 }`;

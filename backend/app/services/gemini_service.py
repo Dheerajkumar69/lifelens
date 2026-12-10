@@ -33,7 +33,7 @@ def _strip_api_key_from_text(text: str) -> str:
     return cleaned
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_MODEL = "gemini-2.0-flash"
 REQUEST_TIMEOUT_SECONDS = 20.0
 CONNECT_TIMEOUT_SECONDS = 5.0
 
@@ -176,7 +176,7 @@ class GeminiService:
             return None
 
         models_to_try = [self.model_name]
-        fallback = "gemini-3.5-flash-lite" if self.model_name != "gemini-3.5-flash-lite" else "gemini-3.1-flash-lite"
+        fallback = "gemini-2.0-flash" if self.model_name != "gemini-2.0-flash" else "gemini-1.5-flash"
         if fallback not in models_to_try:
             models_to_try.append(fallback)
 

@@ -18,8 +18,8 @@ import {
 
 export { getPreferredWebAudioMimeType, type VoiceRecordingCapability };
 
-// Lazy-resolve expo-av ONLY on native so Web never loads deprecated expo-av
-// and Expo Go builds without ExponentAV never throw at startup.
+// Lazy-resolve expo-audio ONLY on native so Web uses MediaRecorder/Audio
+// and Expo Go builds without native audio never throw at startup.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let _cachedExpoAudio: any = undefined;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,7 +27,7 @@ function getExpoAudio(): any {
   if (Platform.OS === 'web') return null;
   if (_cachedExpoAudio !== undefined) return _cachedExpoAudio;
   try {
-    _cachedExpoAudio = require('expo-av')?.Audio ?? null;
+    _cachedExpoAudio = require('expo-audio') ?? null;
   } catch {
     _cachedExpoAudio = null;
   }
@@ -99,6 +99,19 @@ class VoiceService {
     this.listeners.onStateChange?.(state);
   }
 
+  private lastWebObjectUrl: string | null = null;
+
+  private revokeLastWebObjectUrl() {
+    if (this.lastWebObjectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      try {
+        URL.revokeObjectURL(this.lastWebObjectUrl);
+      } catch {
+        // ignore revoke error
+      }
+      this.lastWebObjectUrl = null;
+    }
+  }
+
   // ==========================================================================
   // Permissions
   // ==========================================================================
@@ -115,11 +128,11 @@ class VoiceService {
       }
 
       const expoAudio = getExpoAudio();
-      if (!expoAudio) {
+      if (!expoAudio?.requestRecordingPermissionsAsync) {
         return false;
       }
-      const { status } = await expoAudio.requestPermissionsAsync();
-      return status === 'granted';
+      const { status, granted } = await expoAudio.requestRecordingPermissionsAsync();
+      return Boolean(granted || status === 'granted');
     } catch {
       return false;
     }
@@ -165,37 +178,40 @@ class VoiceService {
 
   private async startNativeRecording(): Promise<boolean> {
     const expoAudio = getExpoAudio();
-    if (!expoAudio) {
+    if (!expoAudio?.AudioModule?.AudioRecorder) {
       this.listeners.onError?.(
-        'Voice recording on mobile requires an EAS development build (expo-av). Please use Text Chat in Expo Go.'
+        'Voice recording on mobile requires an EAS development build (expo-audio). Please use Text Chat in Expo Go.'
       );
       this.setState('ERROR');
       return false;
     }
 
     await expoAudio.setAudioModeAsync({
-      allowsRecordingIOS: true,
-      playsInSilentModeIOS: true,
-      staysActiveInBackground: false,
+      allowsRecording: true,
+      playsInSilentMode: true,
+      shouldPlayInBackground: false,
     });
 
-    const recording = new expoAudio.Recording();
-    await recording.prepareToRecordAsync({
-      ...expoAudio.RecordingOptionsPresets.HIGH_QUALITY,
+    const recorder = new expoAudio.AudioModule.AudioRecorder({
+      ...expoAudio.RecordingPresets.HIGH_QUALITY,
       isMeteringEnabled: true,
     });
+    await recorder.prepareToRecordAsync();
 
-    recording.setOnRecordingStatusUpdate((status: { isRecording?: boolean; metering?: number }) => {
-      if (status.isRecording && status.metering !== undefined) {
-        // Metering is in dB from -160 to 0
-        const db = status.metering;
-        const normalized = Math.max(0, Math.min(1, (db + 60) / 60));
-        this.listeners.onVolumeChange?.(normalized);
+    recorder.addListener(
+      'recordingStatusUpdate',
+      (status: { isRecording?: boolean; metering?: number }) => {
+        if (status.isRecording && status.metering !== undefined) {
+          // Metering is in dB from -160 to 0
+          const db = status.metering;
+          const normalized = Math.max(0, Math.min(1, (db + 60) / 60));
+          this.listeners.onVolumeChange?.(normalized);
+        }
       }
-    });
+    );
 
-    await recording.startAsync();
-    this.recording = recording;
+    recorder.record();
+    this.recording = recorder;
     this.setState('RECORDING');
     return true;
   }
@@ -293,28 +309,30 @@ class VoiceService {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to finalize audio recording';
       this.listeners.onError?.(msg);
-      this.setState('IDLE');
+      this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
       return null;
     }
   }
 
   private async stopNativeRecording(durationMs: number): Promise<RecordedAudioResult | null> {
     if (!this.recording) {
-      this.setState('IDLE');
+      this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
       return null;
     }
 
-    await this.recording.stopAndUnloadAsync();
-    const uri = this.recording.getURI();
+    await this.recording.stop();
+    const uri = this.recording.uri;
     this.recording = null;
 
     // Reset audio mode
     const expoAudio = getExpoAudio();
-    if (expoAudio) {
+    if (expoAudio?.setAudioModeAsync) {
       try {
         await expoAudio.setAudioModeAsync({
-          allowsRecordingIOS: false,
-          playsInSilentModeIOS: true,
+          allowsRecording: false,
+          playsInSilentMode: true,
         });
       } catch {
         // ignore
@@ -322,7 +340,8 @@ class VoiceService {
     }
 
     if (!uri) {
-      this.setState('IDLE');
+      this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
       return null;
     }
 
@@ -360,13 +379,18 @@ class VoiceService {
       this.listeners.onError?.(
         'No audio was captured. Check microphone permissions and try again.'
       );
-      this.setState('IDLE');
+      this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
       return null;
     }
 
+    this.revokeLastWebObjectUrl();
     const { mimeType, extension } = this.webSelectedMime;
     const blob = new Blob(this.webAudioChunks, { type: mimeType });
     const uri = typeof URL !== 'undefined' ? URL.createObjectURL(blob) : 'blob:voice-record';
+    if (uri.startsWith('blob:')) {
+      this.lastWebObjectUrl = uri;
+    }
 
     return {
       uri,
@@ -385,7 +409,7 @@ class VoiceService {
 
     if (this.recording) {
       try {
-        await this.recording.stopAndUnloadAsync();
+        await this.recording.stop();
       } catch {
         // ignore cleanup error
       }
@@ -418,6 +442,7 @@ class VoiceService {
       this.webMediaStream = null;
     }
 
+    this.revokeLastWebObjectUrl();
     this.setState('IDLE');
     this.listeners.onVolumeChange?.(0);
   }
@@ -443,11 +468,13 @@ class VoiceService {
       const utterance = new SpeechSynthesisUtterance(clean);
       utterance.rate = rate;
       utterance.onend = () => {
-        this.setState('IDLE');
+        this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
         this.listeners.onVolumeChange?.(0);
       };
       utterance.onerror = () => {
-        this.setState('IDLE');
+        this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
         this.listeners.onVolumeChange?.(0);
       };
       window.speechSynthesis.speak(utterance);
@@ -456,15 +483,18 @@ class VoiceService {
         rate,
         language: 'en-US',
         onDone: () => {
-          this.setState('IDLE');
+          this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
           this.listeners.onVolumeChange?.(0);
         },
         onStopped: () => {
-          this.setState('IDLE');
+          this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
           this.listeners.onVolumeChange?.(0);
         },
         onError: () => {
-          this.setState('IDLE');
+          this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
           this.listeners.onVolumeChange?.(0);
         },
       });
@@ -482,7 +512,8 @@ class VoiceService {
       // ignore TTS stop error
     }
     if (this.currentState === 'SPEAKING') {
-      this.setState('IDLE');
+      this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
     }
     this.listeners.onVolumeChange?.(0);
   }
@@ -509,40 +540,49 @@ class VoiceService {
         audio.onended = () => {
           this.webPlaybackAudio = null;
           if (this.currentState === 'SPEAKING') {
-            this.setState('IDLE');
+            this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
           }
         };
         audio.onerror = () => {
           this.webPlaybackAudio = null;
-          this.setState('IDLE');
+          this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
         };
         await audio.play();
         return;
       } catch {
         this.webPlaybackAudio = null;
-        this.setState('IDLE');
+        this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
         return;
       }
     }
 
     const expoAudio = getExpoAudio();
-    if (!expoAudio) {
-      this.setState('IDLE');
+    if (!expoAudio?.createAudioPlayer) {
+      this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
       return;
     }
 
     try {
-      const { sound } = await expoAudio.Sound.createAsync({ uri: soundUri }, { shouldPlay: true });
-      this.playbackSound = sound;
+      const player = expoAudio.createAudioPlayer({ uri: soundUri });
+      this.playbackSound = player;
 
-      sound.setOnPlaybackStatusUpdate((status: { isLoaded?: boolean; didJustFinish?: boolean }) => {
-        if (status.isLoaded && status.didJustFinish) {
-          this.stopPlayback();
+      player.addListener(
+        'playbackStatusUpdate',
+        (status: { isLoaded?: boolean; didJustFinish?: boolean }) => {
+          if (status.didJustFinish) {
+            this.stopPlayback();
+          }
         }
-      });
+      );
+      player.play();
     } catch {
       // Fallback: stop audio state
-      this.setState('IDLE');
+      this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
     }
   }
 
@@ -558,15 +598,16 @@ class VoiceService {
     }
     if (this.playbackSound) {
       try {
-        await this.playbackSound.stopAsync();
-        await this.playbackSound.unloadAsync();
+        this.playbackSound.pause();
+        this.playbackSound.remove();
       } catch {
         // ignore
       }
       this.playbackSound = null;
     }
     if (this.currentState === 'SPEAKING') {
-      this.setState('IDLE');
+      this.revokeLastWebObjectUrl();
+    this.setState('IDLE');
     }
   }
 }

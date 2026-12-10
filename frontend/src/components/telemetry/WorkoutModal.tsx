@@ -76,7 +76,7 @@ export function WorkoutModal({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Sync initial state when modal opens
+  // Sync initial state when modal opens, and stop stopwatch / reset transient state on close
   useEffect(() => {
     if (visible) {
       if (initialSteps > 0) {
@@ -87,6 +87,11 @@ export function WorkoutModal({
         .getConsistency()
         .then((data) => setConsistency(data))
         .catch(() => {});
+    } else {
+      setIsLiveActive(false);
+      setElapsedSeconds(0);
+      setWorkoutStepsOverride(null);
+      setNotes('');
     }
   }, [visible, initialSteps, initialMode]);
 

@@ -11,6 +11,7 @@ import {
   fetchWithAuthRetry,
   getCurrentUserId,
   getAccessToken,
+  hydrateSessionFromStorage,
 } from './client';
 import { analyticsApi } from './analyticsApi';
 import { briefingsApi } from './briefingsApi';
@@ -252,8 +253,7 @@ export async function getDashboardData(forceRefresh = false): Promise<DashboardD
  * Reconciles offline mutation queue by sending pending mutations to the server.
  */
 export async function syncOfflineMutations() {
-  const currentUserId = getCurrentUserId();
-  const token = getAccessToken();
+  const { userId: currentUserId, token } = await hydrateSessionFromStorage();
   if (!currentUserId || !token) {
     return { totalProcessed: 0, succeeded: 0, failed: 0, results: [] };
   }

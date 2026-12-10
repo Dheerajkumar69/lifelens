@@ -1,7 +1,7 @@
 import uuid
 import io
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import pandas as pd
@@ -136,6 +136,16 @@ async def update_entry(
     for field, value in update_data.items():
         setattr(entry, field, value)
 
+    if (
+        entry.social_media_hours is not None
+        and entry.screen_time_hours is not None
+        and entry.social_media_hours > entry.screen_time_hours
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="social_media_hours cannot exceed screen_time_hours",
+        )
+
     await db.flush()
     return entry
 
@@ -191,7 +201,11 @@ async def import_csv(
 
     for idx, row in df.iterrows():
         try:
-            entry_date = pd.to_datetime(row['date']).date()
+            parsed_ts = pd.to_datetime(row['date'], errors='coerce')
+            if pd.isna(parsed_ts):
+                errors.append({"row": int(idx) + 1, "error": f"Invalid date: {row.get('date')}"})
+                continue
+            entry_date = parsed_ts.date()
 
             # Reject future dates
             if entry_date > date.today():

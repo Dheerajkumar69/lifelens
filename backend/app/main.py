@@ -68,9 +68,23 @@ async def _check_rate_limit(client_ip: str, path: str) -> bool:
         max_req = 1000
 
     window = 60.0  # 60 seconds
-    parts = path.split("/", 3)
-    prefix = parts[2] if len(parts) > 2 else "root"
-    key = f"{client_ip}:{prefix}"
+    if (
+        path.startswith("/api/auth/login")
+        or path.startswith("/api/auth/register")
+        or path.startswith("/api/auth/forgot-password")
+        or path.startswith("/api/auth/reset-password")
+        or path.startswith("/api/auth/verify-email")
+        or path.startswith("/api/auth/resend-verification")
+    ):
+        bucket = "auth_strict"
+    elif path.startswith("/api/assistant"):
+        bucket = "assistant"
+    elif path.startswith("/api/ingestion/financial/webhook"):
+        bucket = "ingestion_webhook"
+    else:
+        parts = path.split("/", 3)
+        bucket = parts[2] if len(parts) > 2 else "root"
+    key = f"{client_ip}:{bucket}"
 
     # Try async Redis first if available (atomic INCR + EXPIRE via Lua)
     client = await get_redis_client()
@@ -105,7 +119,7 @@ async def _check_rate_limit(client_ip: str, path: str) -> bool:
 async def lifespan(app: FastAPI):
     """Application lifespan — runs on startup and shutdown."""
     # Startup: create tables in dev, verify Alembic revision in non-dev/non-test
-    if settings.ENVIRONMENT == "development":
+    if settings.ENVIRONMENT.strip().lower() == "development":
         await create_db_tables()
     elif settings.ENVIRONMENT.strip().lower() not in ("testing", "test"):
         await verify_alembic_revision()
@@ -128,6 +142,18 @@ app = FastAPI(
 )
 
 
+def _attach_security_headers(response: Response, request_id: str, is_https: bool) -> None:
+    """Attach defense-in-depth security headers to every HTTP response."""
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
+    if is_https:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+
 @app.middleware("http")
 async def security_and_limit_middleware(request: Request, call_next):
     """
@@ -140,6 +166,10 @@ async def security_and_limit_middleware(request: Request, call_next):
     request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
     request.state.request_id = request_id
     ctx_token = request_id_ctx.set(request_id)
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https"
+    )
 
     try:
         # 1. Enforce payload size limits
@@ -150,11 +180,12 @@ async def security_and_limit_middleware(request: Request, call_next):
                 is_upload = request.url.path.startswith("/api/entries/upload-csv") or "/voice/" in request.url.path
                 max_bytes = 35 * 1024 * 1024 if is_upload else 5 * 1024 * 1024
                 if length > max_bytes:
-                    return JSONResponse(
+                    resp = JSONResponse(
                         status_code=413,
                         content={"detail": f"Request body too large. Maximum allowed size is {max_bytes // (1024 * 1024)}MB."},
-                        headers={"X-Request-ID": request_id}
                     )
+                    _attach_security_headers(resp, request_id, is_https)
+                    return resp
             except ValueError:
                 pass
 
@@ -162,23 +193,18 @@ async def security_and_limit_middleware(request: Request, call_next):
         if request.url.path not in ("/health", "/"):
             client_ip = request.client.host if request.client else "127.0.0.1"
             if not await _check_rate_limit(client_ip, request.url.path):
-                return JSONResponse(
+                resp = JSONResponse(
                     status_code=429,
                     content={"detail": "Too many requests. Please slow down and try again later."},
-                    headers={"Retry-After": "60", "X-Request-ID": request_id}
+                    headers={"Retry-After": "60"},
                 )
+                _attach_security_headers(resp, request_id, is_https)
+                return resp
 
         response: Response = await call_next(request)
 
         # 3. Attach Defense-In-Depth Security Headers
-        response.headers["X-Request-ID"] = request_id
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
-        if request.url.scheme == "https":
-            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        _attach_security_headers(response, request_id, is_https)
 
         return response
     finally:

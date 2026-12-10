@@ -233,13 +233,13 @@ test('TrendCard & LifeScoreTrend: Axis Formatting, Slicing & Platform Safety', a
     );
   });
 
-  await t.test('voiceService guards expo-av from executing on Web runtime', () => {
+  await t.test('voiceService guards expo-audio from executing on Web runtime', () => {
     const voiceSource = readFileSync(
       new globalThis.URL('../src/services/voiceService.ts', import.meta.url),
       'utf8'
     );
     assert.match(voiceSource, /if \(Platform\.OS === 'web'\) return null;/);
-    assert.ok(!/let ExpoAudio.*=\s*require\(['"]expo-av['"]\)/.test(voiceSource));
+    assert.ok(!/let ExpoAudio.*=\s*require\(['"]expo-audio['"]\)/.test(voiceSource));
   });
 
   await t.test('Animated calls never hardcode useNativeDriver: true on Web', () => {

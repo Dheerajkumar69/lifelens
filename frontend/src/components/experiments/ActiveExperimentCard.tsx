@@ -5,6 +5,7 @@ import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import { experimentsApi } from '@/src/services/api';
+import { getTodayIsoLocal } from '@/src/utils/entryValidation';
 import type { ActiveExperimentProgress } from '@/src/types/api.types';
 
 interface ActiveExperimentCardProps {
@@ -24,7 +25,7 @@ export function ActiveExperimentCard({
   const handleCheckin = async (adhered: boolean) => {
     try {
       setSubmitting(true);
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getTodayIsoLocal();
       await experimentsApi.checkin(exp.id, {
         date: todayStr,
         adhered,

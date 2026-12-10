@@ -75,6 +75,26 @@ export async function requestHealthPermission(): Promise<PermissionRequestResult
     };
   }
   try {
+    if (platform === 'ios') {
+      const { requestHealthKitPermissions } = await import('@/src/services/healthKitBridge');
+      const hk = await requestHealthKitPermissions();
+      if (!hk.granted) {
+        return {
+          status: 'denied',
+          message: hk.message || 'Apple HealthKit permission was not granted. You can enable it later in Settings.',
+        };
+      }
+    } else if (platform === 'android') {
+      const { requestHealthConnectPermissions } = await import('@/src/services/healthConnectBridge');
+      const hc = await requestHealthConnectPermissions();
+      if (!hc.granted) {
+        return {
+          status: 'denied',
+          message: hc.message || 'Health Connect permission was not granted. You can enable it later in Settings.',
+        };
+      }
+    }
+
     const status = await startAutoTracking();
     if (status.enabled) {
       return {
@@ -115,9 +135,8 @@ export async function requestMicrophonePermission(): Promise<PermissionRequestRe
   }
 
   try {
-     
-    const { Audio } = require('expo-av');
-    const res = await Audio.requestPermissionsAsync();
+    const { requestRecordingPermissionsAsync } = require('expo-audio');
+    const res = await requestRecordingPermissionsAsync();
     if (res?.granted) {
       return { status: 'granted', message: 'Microphone access granted.' };
     }

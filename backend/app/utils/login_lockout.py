@@ -19,6 +19,14 @@ MAX_LOCKOUT_SECONDS = 24 * 60 * 60  # 24 hours
 ATTEMPT_WINDOW_SECONDS = 24 * 60 * 60  # 24 hours
 
 
+_INCR_EXPIRE_LUA = (
+    "local c = redis.call('INCR', KEYS[1]) "
+    "if c == 1 or redis.call('TTL', KEYS[1]) == -1 then "
+    "redis.call('EXPIRE', KEYS[1], ARGV[1]) end "
+    "return c"
+)
+
+
 class LoginLockoutTracker:
     """Tracks per-account failed login attempts and enforces exponential backoff lockouts."""
 
@@ -79,9 +87,7 @@ class LoginLockoutTracker:
         if client is not None:
             try:
                 fail_key = f"login_fail:{digest}"
-                fails = int(await client.incr(fail_key))
-                if fails == 1:
-                    await client.expire(fail_key, ATTEMPT_WINDOW_SECONDS)
+                fails = int(await client.eval(_INCR_EXPIRE_LUA, 1, fail_key, ATTEMPT_WINDOW_SECONDS))
                 lock_seconds = self.compute_lockout_seconds(fails)
                 if lock_seconds is not None:
                     await client.setex(f"login_lock:{digest}", lock_seconds, "1")

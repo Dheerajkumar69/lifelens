@@ -23,6 +23,7 @@ let _accessToken: string | null = null;
 let _refreshToken: string | null = null;
 let _currentUserId: string | null = null;
 let _refreshPromise: Promise<string | null> | null = null;
+let _sessionEpoch = 0;
 
 export async function setCurrentUserId(userId: string | null): Promise<void> {
   _currentUserId = userId;
@@ -82,6 +83,7 @@ export function getRefreshToken(): string | null {
 export { authEvents };
 
 export async function clearSession(): Promise<void> {
+  _sessionEpoch += 1;
   _accessToken = null;
   _refreshToken = null;
   _currentUserId = null;
@@ -164,11 +166,43 @@ function isAuthLifecyclePath(path: string): boolean {
  * Returns the new access token on success, or null if refresh credentials are invalid/missing.
  * Throws on network/timeout errors so offline mode does not wipe local credentials.
  */
+export async function hydrateSessionFromStorage(): Promise<{ userId: string | null; token: string | null }> {
+  if (!_accessToken) {
+    try {
+      const storedToken = await secureStorage.getItem(TOKEN_STORAGE_KEY);
+      if (storedToken) {
+        _accessToken = storedToken;
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+  if (!_currentUserId) {
+    try {
+      const storedUserId = await secureStorage.getItem(USER_ID_STORAGE_KEY);
+      if (storedUserId) {
+        _currentUserId = storedUserId;
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+  if (!_accessToken && _currentUserId && isNativePlatform()) {
+    try {
+      await refreshAccessToken();
+    } catch {
+      // Offline or expired refresh token
+    }
+  }
+  return { userId: _currentUserId, token: _accessToken };
+}
+
 export async function refreshAccessToken(): Promise<string | null> {
   if (_refreshPromise) {
     return _refreshPromise;
   }
 
+  const epochAtStart = _sessionEpoch;
   _refreshPromise = (async () => {
     let tokenToSend = _refreshToken;
     if (isNativePlatform() && !tokenToSend) {
@@ -206,7 +240,7 @@ export async function refreshAccessToken(): Promise<string | null> {
       refresh_token?: string;
       user_id?: string;
     };
-    if (!data.access_token) {
+    if (!data.access_token || _sessionEpoch !== epochAtStart) {
       return null;
     }
 

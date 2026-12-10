@@ -73,9 +73,11 @@ export const entriesApi = {
     queryCache.invalidate('analytics:');
   },
 
-  uploadCsv: async (file: File): Promise<CsvUploadResponse> => {
+  uploadCsv: async (
+    file: File | { uri: string; name: string; type: string }
+  ): Promise<CsvUploadResponse> => {
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('file', file as unknown as Blob);
     const res = await fetchWithAuthRetry(
       '/api/entries/upload-csv',
       (headers) => ({

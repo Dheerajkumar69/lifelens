@@ -251,8 +251,8 @@ export function extractAmount(message: string): { amount: number; currency: stri
       if (!isNaN(num) && num > 0) {
         let currency = 'INR';
         const lower = message.toLowerCase();
-        if (lower.includes('usd') || lower.includes('$')) currency = 'USD';
-        else if (lower.includes('sgd') || lower.includes('s$')) currency = 'SGD';
+        if (lower.includes('sgd') || lower.includes('s$')) currency = 'SGD';
+        else if (lower.includes('usd') || lower.includes('$')) currency = 'USD';
         else if (lower.includes('eur') || lower.includes('€')) currency = 'EUR';
 
         return { amount: Math.round(num * 100) / 100, currency };

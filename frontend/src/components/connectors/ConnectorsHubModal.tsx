@@ -98,7 +98,7 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [healthConnectModalVisible, setHealthConnectModalVisible] = useState(false);
   const [hcStatus, setHcStatus] = useState<HealthConnectStatusInfo | null>(null);
-  const [hcDays, setHcDays] = useState<1 | 7 | 30>(7);
+  const [hcDays, setHcDays] = useState<1 | 7 | 30 | 'all'>(7);
   const [hcGoogleFitOnly, setHcGoogleFitOnly] = useState(true);
   const [hcSyncing, setHcSyncing] = useState(false);
   const [smsRationaleVisible, setSmsRationaleVisible] = useState(false);
@@ -771,15 +771,17 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
               >
                 DATE RANGE TO LOAD
               </Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                {([1, 7, 30] as const).map((d) => {
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                {([1, 7, 30, 'all'] as const).map((d) => {
                   const active = hcDays === d;
+                  const label = d === 1 ? 'Today' : d === 'all' ? 'All Time' : `Last ${d} Days`;
                   return (
                     <TouchableOpacity
-                      key={d}
+                      key={String(d)}
                       onPress={() => setHcDays(d)}
                       style={{
-                        flex: 1,
+                        minWidth: '47%',
+                        flexGrow: 1,
                         paddingVertical: 8,
                         borderRadius: radius.md,
                         borderWidth: 1,
@@ -795,7 +797,7 @@ export const ConnectorsHubModal: React.FC<ConnectorsHubModalProps> = ({
                           color: active ? '#FFFFFF' : colors.primaryText,
                         }}
                       >
-                        {d === 1 ? 'Today' : `Last ${d} Days`}
+                        {label}
                       </Text>
                     </TouchableOpacity>
                   );

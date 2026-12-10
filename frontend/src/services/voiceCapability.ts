@@ -67,8 +67,8 @@ export function evaluateVoiceRecordingCapability(overrides?: {
   let hasNative = overrides?.hasNativeAudio;
   if (hasNative === undefined) {
     try {
-       
-      hasNative = Boolean(require('expo-av')?.Audio);
+      const mod = require('expo-audio');
+      hasNative = Boolean(mod?.AudioModule?.AudioRecorder && mod?.requestRecordingPermissionsAsync);
     } catch {
       hasNative = false;
     }
@@ -80,7 +80,7 @@ export function evaluateVoiceRecordingCapability(overrides?: {
       isExpoGo,
       platform,
       reason:
-        'Voice recording uses expo-av and requires a custom EAS development build (eas build --profile development). Expo Go does not include this native audio module — use Text Chat in Expo Go or Web.',
+        'Voice recording uses expo-audio and requires a custom EAS development build (eas build --profile development). Expo Go does not include this native audio module — use Text Chat in Expo Go or Web.',
     };
   }
 

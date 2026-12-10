@@ -3,7 +3,7 @@ import { useFonts } from 'expo-font';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import 'react-native-reanimated';
 
 import { authEvents } from '@/src/services/authEvents';
@@ -45,6 +45,8 @@ export default function RootLayout() {
 function RootLayoutNav() {
   const router = useRouter();
   const segments = useSegments();
+  const segmentsRef = useRef(segments);
+  segmentsRef.current = segments;
 
   useEffect(() => {
     // 1. Initialize offline sync engine & OS-managed background fetch
@@ -62,7 +64,7 @@ function RootLayoutNav() {
 
     // 3. Listen for global HTTP 401/403 session expiration
     const unsubscribeAuth = authEvents.onUnauthorized(() => {
-      const currentRoute = segments.join('/');
+      const currentRoute = segmentsRef.current.join('/');
       if (
         !currentRoute.includes('login') &&
         !currentRoute.includes('signup') &&
@@ -77,11 +79,11 @@ function RootLayoutNav() {
       unsubscribeReconnect();
       unsubscribeAuth();
     };
-  }, [router, segments]);
+  }, [router]);
 
   return (
     <>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="welcome" />
         <Stack.Screen name="login" />

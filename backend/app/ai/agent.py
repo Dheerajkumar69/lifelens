@@ -77,8 +77,7 @@ def detect_tool_intents(query: str) -> List[Tuple[str, Dict[str, Any]]]:
 
     # General Life Score / Overview
     if any(k in q for k in ["lifescore", "life score", "overview", "how am i doing", "overall", "summary", "score"]):
-        if not tools_to_run:
-            tools_to_run.append(("get_life_score_overview", {}))
+        tools_to_run.append(("get_life_score_overview", {}))
 
     # Default if no specific domain recognized
     if not tools_to_run:

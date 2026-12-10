@@ -165,19 +165,19 @@ export default function TrendCard({
       <View style={styles.legendRow}>
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: SCORE_CATEGORIES.HEALTHY.color }]} />
-          <Text style={styles.legendText}>Healthy (0-30)</Text>
+          <Text style={styles.legendText}>Healthy (71-100)</Text>
         </View>
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: SCORE_CATEGORIES.MODERATE.color }]} />
-          <Text style={styles.legendText}>Moderate (31-50)</Text>
+          <Text style={styles.legendText}>Moderate (51-70)</Text>
         </View>
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: SCORE_CATEGORIES.UNHEALTHY.color }]} />
-          <Text style={styles.legendText}>Unhealthy (51-70)</Text>
+          <Text style={styles.legendText}>Unhealthy (31-50)</Text>
         </View>
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: SCORE_CATEGORIES.SEVERE.color }]} />
-          <Text style={styles.legendText}>Severe (71-100)</Text>
+          <Text style={styles.legendText}>Severe (0-30)</Text>
         </View>
       </View>
     </View>

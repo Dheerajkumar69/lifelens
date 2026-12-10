@@ -3,11 +3,11 @@
  *
  * Implements a consistent score classification system across LifeLens AI.
  *
- * Exact Classification Rules (0–100 scale):
- * - 0–30:   Healthy    Yellow    #F4C542
- * - 31–50:  Moderate   Green     #55B96B
- * - 51–70:  Unhealthy  Navy Blue #315A91
- * - 71–100: Severe     Red       #E55353
+ * Exact Classification Rules (0–100 LifeScore / wellness scale, higher is better):
+ * - 71–100: Healthy    Green     #55B96B
+ * - 51–70:  Moderate   Yellow    #F4C542
+ * - 31–50:  Unhealthy  Navy Blue #315A91
+ * - 0–30:   Severe     Red       #E55353
  *
  * Every integer from 0 to 100 belongs to exactly one category.
  * Missing or invalid values display "Not available" without assigning a category.
@@ -33,8 +33,8 @@ export interface ScoreClassification {
 }
 
 export const SCORE_COLORS = {
-  HEALTHY: '#F4C542',
-  MODERATE: '#55B96B',
+  HEALTHY: '#55B96B',
+  MODERATE: '#F4C542',
   UNHEALTHY: '#315A91',
   SEVERE: '#E55353',
   NOT_AVAILABLE: '#8E8E93',
@@ -46,8 +46,8 @@ export const SCORE_CATEGORIES = {
     name: 'Healthy' as const,
     label: 'Healthy' as const,
     color: SCORE_COLORS.HEALTHY,
-    minScore: 0,
-    maxScore: 30,
+    minScore: 71,
+    maxScore: 100,
     isValid: true,
   },
   MODERATE: {
@@ -55,8 +55,8 @@ export const SCORE_CATEGORIES = {
     name: 'Moderate' as const,
     label: 'Moderate' as const,
     color: SCORE_COLORS.MODERATE,
-    minScore: 31,
-    maxScore: 50,
+    minScore: 51,
+    maxScore: 70,
     isValid: true,
   },
   UNHEALTHY: {
@@ -64,8 +64,8 @@ export const SCORE_CATEGORIES = {
     name: 'Unhealthy' as const,
     label: 'Unhealthy' as const,
     color: SCORE_COLORS.UNHEALTHY,
-    minScore: 51,
-    maxScore: 70,
+    minScore: 31,
+    maxScore: 50,
     isValid: true,
   },
   SEVERE: {
@@ -73,8 +73,8 @@ export const SCORE_CATEGORIES = {
     name: 'Severe' as const,
     label: 'Severe' as const,
     color: SCORE_COLORS.SEVERE,
-    minScore: 71,
-    maxScore: 100,
+    minScore: 0,
+    maxScore: 30,
     isValid: true,
   },
   NOT_AVAILABLE: {
@@ -89,20 +89,20 @@ export const SCORE_CATEGORIES = {
 } as const;
 
 /**
- * Returns score classification for any score on a 0–100 scale.
+ * Returns score classification for any wellness/LifeScore on a 0–100 scale (higher is better).
  *
  * Rules:
- * - 0–30:   Healthy   (#F4C542)
- * - 31–50:  Moderate  (#55B96B)
- * - 51–70:  Unhealthy (#315A91)
- * - 71–100: Severe    (#E55353)
+ * - 71–100: Healthy   (#55B96B)
+ * - 51–70:  Moderate  (#F4C542)
+ * - 31–50:  Unhealthy (#315A91)
+ * - 0–30:   Severe    (#E55353)
  *
  * Decimal scores at boundaries:
  * Decimals are resolved to their nearest integer bucket (Math.round).
  * For example:
- * - 30.0 -> Healthy, 30.4 -> Healthy, 30.5 -> Moderate
- * - 50.0 -> Moderate, 50.4 -> Moderate, 50.5 -> Unhealthy
- * - 70.0 -> Unhealthy, 70.4 -> Unhealthy, 70.5 -> Severe
+ * - 30.0 -> Severe, 30.4 -> Severe, 30.5 -> Unhealthy
+ * - 50.0 -> Unhealthy, 50.4 -> Unhealthy, 50.5 -> Moderate
+ * - 70.0 -> Moderate, 70.4 -> Moderate, 70.5 -> Healthy
  *
  * Missing / Invalid scores:
  * - null, undefined, NaN, empty strings -> returns "Not available", category: null, isValid: false.
@@ -125,20 +125,34 @@ export function getScoreClassification(score: unknown): ScoreClassification {
 
   const rounded = Math.round(num);
 
-  if (rounded >= 0 && rounded <= 30) {
+  if (rounded >= 71 && rounded <= 100) {
     return SCORE_CATEGORIES.HEALTHY;
   }
-  if (rounded >= 31 && rounded <= 50) {
+  if (rounded >= 51 && rounded <= 70) {
     return SCORE_CATEGORIES.MODERATE;
   }
-  if (rounded >= 51 && rounded <= 70) {
+  if (rounded >= 31 && rounded <= 50) {
     return SCORE_CATEGORIES.UNHEALTHY;
   }
-  if (rounded >= 71 && rounded <= 100) {
+  if (rounded >= 0 && rounded <= 30) {
     return SCORE_CATEGORIES.SEVERE;
   }
 
   return SCORE_CATEGORIES.NOT_AVAILABLE;
+}
+
+/**
+ * Returns classification for a 0–100 risk index where higher values indicate higher risk.
+ */
+export function getRiskClassification(riskScore: unknown): ScoreClassification {
+  if (riskScore === null || riskScore === undefined || riskScore === '') {
+    return SCORE_CATEGORIES.NOT_AVAILABLE;
+  }
+  const num = typeof riskScore === 'number' ? riskScore : Number(riskScore);
+  if (!Number.isFinite(num) || Number.isNaN(num) || num < 0 || num > 100) {
+    return SCORE_CATEGORIES.NOT_AVAILABLE;
+  }
+  return getScoreClassification(100 - num);
 }
 
 /** Single reusable utility alias for score classification */

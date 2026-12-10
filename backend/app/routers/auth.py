@@ -8,7 +8,7 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.cache.redis_client import get_redis_client, invalidate_user_cache
+from app.cache.redis_client import get_redis_client, invalidate_user_cache, mark_redis_failure
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User
@@ -34,8 +34,9 @@ from app.services.auth_service import (
 )
 from app.services.email_service import EmailDeliveryError, send_password_reset_email
 from app.utils.db_route import CommitRoute
+from app.utils.login_lockout import login_lockout
 from app.utils.password_policy import validate_password_policy
-from app.utils.security import get_current_user, hash_password
+from app.utils.security import get_current_user, hash_password_async
 from app.utils.token_store import TokenStore
 
 logger = logging.getLogger("lifelens.auth")
@@ -248,7 +249,7 @@ async def forgot_password(
         # Log failure without returning a different status code so email existence is not leaked
         logger.error("Failed to send password reset email to user_id=%s: %s", user.id, exc)
 
-    if settings.ENVIRONMENT == "development":
+    if settings.ENVIRONMENT.strip().lower() == "development":
         return {
             "message": "Password reset token generated (dev mode).",
             "reset_token": token,
@@ -296,17 +297,18 @@ async def reset_password(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    user.password_hash = hash_password(body.new_password)
+    user.password_hash = await hash_password_async(body.new_password)
     # P7: Bump token_version to invalidate any existing sessions
     user.token_version = (user.token_version or 0) + 1
     await db.commit()
     await db.refresh(user)
+    await login_lockout.reset(user.email)
     client = await get_redis_client()
     if client is not None:
         try:
             await client.delete(f"user_sess:{user_id}")
         except Exception:
-            pass
+            mark_redis_failure()
     await invalidate_user_cache(user_id)
     return {"message": "Password reset successfully. You can now log in."}
 

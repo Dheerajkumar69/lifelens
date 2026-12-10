@@ -71,8 +71,8 @@ async def get_dashboard(
     yest_features = next((f for f in recent_features if f.date == yesterday), None)
 
     # Compute life score change
-    life_score = today_features.life_score if today_features and today_features.life_score else 0
-    yest_score = yest_features.life_score if yest_features and yest_features.life_score else life_score
+    life_score = today_features.life_score if today_features and today_features.life_score is not None else 0
+    yest_score = yest_features.life_score if yest_features and yest_features.life_score is not None else life_score
     score_change = round(life_score - yest_score, 1)
 
     if days_tracked > 0:
@@ -119,12 +119,21 @@ async def get_dashboard(
         try:
             # Compute 7-day sleep_hours mean/std from DailyEntry (EngineeredFeatures.sleep_7d_* are sleep_score 0-100)
             sleep_hrs_res = await db.execute(
-                select(DailyEntry.sleep_hours)
+                select(
+                    DailyEntry.date,
+                    DailyEntry.sleep_hours,
+                    DailyEntry.screen_time_hours,
+                    DailyEntry.deep_work_hours,
+                    DailyEntry.mood_score,
+                    DailyEntry.steps,
+                )
                 .where(and_(DailyEntry.user_id == uid, DailyEntry.date <= ref_date))
                 .order_by(DailyEntry.date.desc())
                 .limit(7)
             )
-            recent_sleep_hrs = [float(r[0]) for r in sleep_hrs_res.all() if r[0] is not None]
+            recent_entry_rows = sleep_hrs_res.all()
+            recent_sleep_hrs = [float(r[1]) for r in recent_entry_rows if r[1] is not None]
+            ref_entry = next((r for r in recent_entry_rows if r[0] == ref_date), None)
             if recent_sleep_hrs:
                 sleep_hrs_avg = sum(recent_sleep_hrs) / len(recent_sleep_hrs)
                 if len(recent_sleep_hrs) >= 2:
@@ -141,6 +150,10 @@ async def get_dashboard(
                 'sleep_score':        float(today_features.sleep_score or 0),
                 'sleep_7d_avg':       sleep_hrs_avg,
                 'sleep_7d_std':       sleep_hrs_std,
+                'screen_time_hours':  float(ref_entry[2]) if ref_entry and ref_entry[2] is not None else 0.0,
+                'deep_work_hours':    float(ref_entry[3]) if ref_entry and ref_entry[3] is not None else 0.0,
+                'mood_score':         float(ref_entry[4]) if ref_entry and ref_entry[4] is not None else 5.0,
+                'steps':              int(ref_entry[5]) if ref_entry and ref_entry[5] is not None else 0,
                 'steps_7d_avg':       float(today_features.steps_7d_avg or 8000),
                 'productivity_score': float(today_features.productivity_score or 0),
                 'productivity_7d_avg':float(today_features.productivity_7d_avg or 50),

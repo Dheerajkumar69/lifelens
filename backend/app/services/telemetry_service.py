@@ -251,7 +251,7 @@ async def get_transaction_summary(
         )
 
     import calendar
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     ref_start = start_date or today.replace(day=1)
     ref_end = end_date or today
     days_elapsed = max(1, (ref_end - ref_start).days + 1)
@@ -402,7 +402,7 @@ async def create_app_usage(
     if existing:
         return existing
 
-    late_night = data.is_late_night if data.is_late_night is not None else _is_late_night(start_utc)
+    late_night = data.is_late_night if data.is_late_night is not None else _is_late_night(data.start_time)
     session = AppUsageSession(
         id=uuid.uuid4(),
         user_id=uid,
@@ -459,7 +459,7 @@ async def create_app_usage_batch(
             app_category=item.app_category.strip(),
             duration_minutes=item.duration_minutes,
             start_time=start_utc,
-            is_late_night=item.is_late_night if item.is_late_night is not None else _is_late_night(start_utc),
+            is_late_night=item.is_late_night if item.is_late_night is not None else _is_late_night(item.start_time),
         )
         for item, start_utc, app_name in candidates
         if (app_name, start_utc) not in existing_keys
@@ -832,7 +832,7 @@ async def list_habits_with_streaks(
     db: AsyncSession, user_id: str
 ) -> list[HabitWithStreakResponse]:
     uid = _to_uuid(user_id)
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
 
     stmt = (
         select(Habit)
@@ -1091,7 +1091,15 @@ async def create_sleep_interval(
         duration_minutes=int((end_utc - start_utc).total_seconds() // 60),
     )
     db.add(interval)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        existing_res = await db.execute(dup_stmt)
+        existing = existing_res.scalar_one_or_none()
+        if existing:
+            return existing
+        raise
     await _rollup_sleep_intervals(db, uid, interval_date)
     await db.commit()
     await db.refresh(interval)
@@ -1109,22 +1117,25 @@ async def create_sleep_intervals_batch(
     for item in data.intervals:
         interval_date = item.date or item.start_time.date()
         stage = item.stage.upper()
-        key = (interval_date, ensure_utc(item.start_time), ensure_utc(item.end_time), stage)
+        key = (ensure_utc(item.start_time), ensure_utc(item.end_time), stage)
         candidates.append((item, interval_date, stage, key))
 
     candidate_dates = {c[1] for c in candidates}
     existing_keys: set[tuple] = set()
-    if candidate_dates:
+    if candidates:
+        min_start = min(c[3][0] for c in candidates)
+        max_start = max(c[3][0] for c in candidates)
         existing_res = await db.execute(
             select(SleepInterval).where(
                 and_(
                     SleepInterval.user_id == uid,
-                    SleepInterval.date.in_(candidate_dates),
+                    SleepInterval.start_time >= min_start,
+                    SleepInterval.start_time <= max_start,
                 )
             )
         )
         existing_keys = {
-            (i.date, ensure_utc(i.start_time), ensure_utc(i.end_time), i.stage.upper())
+            (ensure_utc(i.start_time), ensure_utc(i.end_time), i.stage.upper())
             for i in existing_res.scalars().all()
         }
 
@@ -1132,8 +1143,7 @@ async def create_sleep_intervals_batch(
         if key in existing_keys:
             continue
         existing_keys.add(key)
-        start_utc = ensure_utc(item.start_time)
-        end_utc = ensure_utc(item.end_time)
+        start_utc, end_utc = key[0], key[1]
         rec = SleepInterval(
             id=uuid.uuid4(),
             user_id=uid,
@@ -1149,7 +1159,11 @@ async def create_sleep_intervals_batch(
 
     if records:
         db.add_all(records)
-        await db.flush()
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+            records = []
 
     # Duplicate-only retries still carry new metadata (e.g. resting heart
     # rate), so roll up again even when no interval row was added.
@@ -1353,7 +1367,7 @@ async def _rollup_workouts(db: AsyncSession, uid: uuid.UUID, target_date: date):
     de_res = await db.execute(de_stmt)
     entry = de_res.scalar_one_or_none()
     if entry:
-        entry.active_minutes = total_active_mins
+        entry.active_minutes = max(entry.active_minutes or 0, total_active_mins)
         entry.calories_burned = total_cals if total_cals > 0 else entry.calories_burned
         entry.steps = max(entry.steps or 0, total_steps)
     else:
@@ -1438,7 +1452,7 @@ async def get_workout_consistency(
     user_id: str,
 ) -> WorkoutConsistencyResponse:
     uid = _to_uuid(user_id)
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     start_7d = today - timedelta(days=6)
     start_30d = today - timedelta(days=29)
 

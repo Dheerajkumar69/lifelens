@@ -294,19 +294,23 @@ async def get_spending_breakdown(
     """
     Aggregates financial transactions, discretionary vs essentials ratio, and weekend spending.
     """
-    days = 30
-    if timeframe == "7d":
-        days = 7
-    elif timeframe == "14d":
-        days = 14
-    elif timeframe == "30d" or timeframe == "this_month":
+    now_utc = datetime.now(timezone.utc)
+    if timeframe == "this_month":
+        cutoff_dt = now_utc.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        days = max(1, (now_utc.date() - cutoff_dt.date()).days + 1)
+    else:
         days = 30
-
-    cutoff = date.today() - timedelta(days=days)
+        if timeframe == "7d":
+            days = 7
+        elif timeframe == "14d":
+            days = 14
+        elif timeframe == "30d":
+            days = 30
+        cutoff_dt = now_utc - timedelta(days=days)
 
     filters = [
         FinancialTransaction.user_id == user_id,
-        FinancialTransaction.timestamp >= cutoff,
+        FinancialTransaction.timestamp >= cutoff_dt,
     ]
     if category:
         filters.append(func.lower(FinancialTransaction.category) == category.lower())
@@ -438,9 +442,10 @@ async def get_productivity_patterns(
     entries: List[DailyEntry] = list(res.scalars().all())
 
     # Focus sessions
+    focus_cutoff_dt = datetime.now(timezone.utc) - timedelta(days=days)
     focus_stmt = (
         select(FocusStudySession)
-        .where(and_(FocusStudySession.user_id == user_id, FocusStudySession.start_time >= cutoff))
+        .where(and_(FocusStudySession.user_id == user_id, FocusStudySession.start_time >= focus_cutoff_dt))
         .order_by(FocusStudySession.start_time.desc())
     )
     focus_res = await db.execute(focus_stmt)
@@ -588,6 +593,7 @@ async def get_anomalies_and_clusters(
     """
     Fetches behavioral anomaly records and user's cluster archetype.
     """
+    days = max(1, min(90, int(days)))
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     stmt = (
         select(Insight)
@@ -615,12 +621,28 @@ async def get_anomalies_and_clusters(
                 "severity": severity,
             })
 
+    feat_stmt = (
+        select(EngineeredFeatures.cluster_label, EngineeredFeatures.cluster_name)
+        .where(
+            and_(
+                EngineeredFeatures.user_id == user_id,
+                EngineeredFeatures.cluster_name.is_not(None),
+            )
+        )
+        .order_by(desc(EngineeredFeatures.date))
+        .limit(1)
+    )
+    feat_res = await db.execute(feat_stmt)
+    cluster_row = feat_res.first()
+
     card_data = {
         "card_type": "anomalies_and_clusters",
         "title": "Behavioral Patterns & Anomalies",
         "data": {
             "anomalies": anomalies,
             "anomaly_count": len(anomalies),
+            "cluster_label": cluster_row[0] if cluster_row else None,
+            "cluster_name": cluster_row[1] if cluster_row else None,
         },
     }
 

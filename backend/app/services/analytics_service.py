@@ -81,6 +81,8 @@ async def compute_and_store_features(
         return None
 
     row = target_row.iloc[0]
+    raw_mood = row.get('mood_score')
+    clean_mood = None if raw_mood is None or pd.isna(raw_mood) else float(raw_mood)
 
     # Compute life score
     life_data = compute_life_score(
@@ -88,7 +90,7 @@ async def compute_and_store_features(
         productivity_score=row.get('productivity_score', 0),
         activity_index=row.get('activity_index', 0),
         finance_score=row.get('finance_score', 0),
-        mood_score=row.get('mood_score'),
+        mood_score=clean_mood,
     )
 
     # Upsert into engineered_features
@@ -122,6 +124,7 @@ async def compute_and_store_features(
     feat.screen_time_lag1 = row.get('screen_time_lag1')
     feat.activity_index_lag1 = row.get('activity_index_lag1')
     feat.mood_score_lag1 = row.get('mood_score_lag1')
+    feat.productivity_score_lag1 = row.get('productivity_score_lag1')
 
     # Life score
     feat.life_score = life_data['life_score']

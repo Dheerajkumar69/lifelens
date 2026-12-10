@@ -7,6 +7,8 @@ feels like a black box.
 """
 
 
+import math
+
 WEIGHTS = {
     'sleep':        0.30,   # Most impactful — controls alertness, mood, recovery
     'productivity': 0.25,   # Core output metric
@@ -40,8 +42,15 @@ def compute_life_score(
     # Mood modifier: neutral = 5, range gives -5 to +5 adjustment
     mood_adj = 0.0
     if mood_score is not None:
-        mood_adj = ((mood_score - 5.0) / 5.0) * MOOD_MODIFIER_MAX
+        try:
+            m_val = float(mood_score)
+            if math.isfinite(m_val):
+                mood_adj = ((m_val - 5.0) / 5.0) * MOOD_MODIFIER_MAX
+        except (TypeError, ValueError):
+            pass
 
+    if not math.isfinite(raw):
+        raw = 0.0
     final = round(min(100.0, max(0.0, raw + mood_adj)), 1)
 
     return {

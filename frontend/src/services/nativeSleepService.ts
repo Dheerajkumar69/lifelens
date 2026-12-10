@@ -138,10 +138,8 @@ export function synthesizeUltradianSleepStages(
   const [by, bm, bd] = dateStr.split('-').map((v) => parseInt(v, 10));
   const [wHour, wMin] = wakeTime.split(':').map((v) => parseInt(v, 10));
 
-  // Determine actual dates: if bedtime is >= 12:00, it's on dateStr (or previous night), wake is morning of dateStr
-  // Standard convention: Entry date is waking morning.
-  // Bedtime on previous evening:
-  const wakeDate = new Date(Date.UTC(by, bm - 1, bd, wHour, wMin, 0));
+  // Determine actual dates: wakeTime is in user's local calendar time on dateStr
+  const wakeDate = new Date(by, bm - 1, bd, wHour, wMin, 0);
   const sleepStartDate = new Date(wakeDate.getTime());
   const durHours = calculateSleepDurationHours(bedtime, wakeTime);
   sleepStartDate.setMinutes(sleepStartDate.getMinutes() - Math.round(durHours * 60));

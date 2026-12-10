@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import asyncio
 import time
 import uuid
 from jose import JWTError, jwt
@@ -28,6 +29,16 @@ def hash_password(password: str) -> str:
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a plain-text password against its bcrypt hash."""
     return pwd_context.verify(plain_password, hashed_password)
+
+
+async def hash_password_async(password: str) -> str:
+    """Hash a plain-text password off the async event loop."""
+    return await asyncio.to_thread(pwd_context.hash, password)
+
+
+async def verify_password_async(plain_password: str, hashed_password: str) -> bool:
+    """Verify a plain-text password off the async event loop."""
+    return await asyncio.to_thread(pwd_context.verify, plain_password, hashed_password)
 
 
 def _get_jwt_signing_key() -> str:
@@ -107,7 +118,7 @@ async def consume_refresh_jti(jti: str, ttl_seconds: int) -> bool:
     Returns True if this caller was the first to consume it, False if already revoked.
     Prevents concurrent refresh-token replay races.
     """
-    from app.cache.redis_client import get_redis_client
+    from app.cache.redis_client import get_redis_client, mark_redis_failure
 
     ttl = max(int(ttl_seconds), 1)
     client = await get_redis_client()
@@ -116,7 +127,7 @@ async def consume_refresh_jti(jti: str, ttl_seconds: int) -> bool:
             acquired = await client.set(f"revoked_refresh:{jti}", "1", ex=ttl, nx=True)
             return bool(acquired)
         except Exception:
-            pass
+            mark_redis_failure()
 
     now = time.monotonic()
     expired = [k for k, exp in _mem_revoked_refresh.items() if exp < now]
@@ -136,7 +147,7 @@ async def consume_refresh_jti(jti: str, ttl_seconds: int) -> bool:
 
 async def revoke_refresh_jti(jti: str, ttl_seconds: int) -> None:
     """Mark a refresh token JTI as revoked for its remaining lifetime."""
-    from app.cache.redis_client import get_redis_client
+    from app.cache.redis_client import get_redis_client, mark_redis_failure
 
     ttl = max(int(ttl_seconds), 1)
     client = await get_redis_client()
@@ -145,7 +156,7 @@ async def revoke_refresh_jti(jti: str, ttl_seconds: int) -> None:
             await client.setex(f"revoked_refresh:{jti}", ttl, "1")
             return
         except Exception:
-            pass
+            mark_redis_failure()
 
     now = time.monotonic()
     expired = [k for k, exp in _mem_revoked_refresh.items() if exp < now]
@@ -159,7 +170,7 @@ async def revoke_refresh_jti(jti: str, ttl_seconds: int) -> None:
 
 async def is_refresh_jti_revoked(jti: str) -> bool:
     """Return True if a refresh token JTI has been rotated or logged out."""
-    from app.cache.redis_client import get_redis_client
+    from app.cache.redis_client import get_redis_client, mark_redis_failure
 
     client = await get_redis_client()
     if client is not None:
@@ -167,7 +178,7 @@ async def is_refresh_jti_revoked(jti: str) -> bool:
             if await client.get(f"revoked_refresh:{jti}") is not None:
                 return True
         except Exception:
-            pass
+            mark_redis_failure()
 
     exp = _mem_revoked_refresh.get(jti)
     if exp is not None:
@@ -203,7 +214,7 @@ async def get_current_user(
 
     try:
         payload = jwt.decode(token, _get_jwt_verification_key(), algorithms=[settings.ALGORITHM])
-        if payload.get("type", "access") != "access":
+        if payload.get("type") != "access":
             raise credentials_exception
         user_id: str | None = payload.get("sub")
         token_ver: int = payload.get("ver", 0)

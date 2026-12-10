@@ -284,9 +284,17 @@ export default function SettingsScreen() {
     }
     setBulkImporting(true);
     try {
-      const blob = new Blob([bulkCsvText], { type: 'text/csv' });
-      const file = new File([blob], 'historical_entries.csv', { type: 'text/csv' });
-      const res = await entriesApi.uploadCsv(file);
+      const payload =
+        Platform.OS === 'web' && typeof File !== 'undefined'
+          ? new File([new Blob([bulkCsvText], { type: 'text/csv' })], 'historical_entries.csv', {
+              type: 'text/csv',
+            })
+          : {
+              uri: `data:text/csv;charset=utf-8,${encodeURIComponent(bulkCsvText)}`,
+              name: 'historical_entries.csv',
+              type: 'text/csv',
+            };
+      const res = await entriesApi.uploadCsv(payload);
       Alert.alert(
         'Bulk CSV Imported',
         `Successfully imported ${res.imported} daily entries. (${res.errors.length} skipped).`
@@ -716,6 +724,7 @@ export default function SettingsScreen() {
                         try {
                           const res = await authApi.clearDemoData();
                           Alert.alert('Cleared', res.message);
+                          loadProfileData();
                         } catch (err) {
                           Alert.alert('Error', err instanceof Error ? err.message : 'Failed to clear data.');
                         } finally {
@@ -730,6 +739,7 @@ export default function SettingsScreen() {
                         try {
                           const res = await authApi.loadDemoData(false);
                           Alert.alert('Demo Data Loaded', res.message);
+                          loadProfileData();
                         } catch (err) {
                           Alert.alert('Error', err instanceof Error ? err.message : 'Failed to load demo data.');
                         } finally {

@@ -60,8 +60,10 @@ export default function InsightCard({
       {/* Title */}
       <Text style={styles.title}>{title}</Text>
 
-      {/* Summary */}
-      <Text style={styles.summary}>{summary}</Text>
+      {/* Summary (avoid duplicating title) */}
+      {summary && summary.trim() !== title.trim() ? (
+        <Text style={styles.summary}>{summary}</Text>
+      ) : null}
 
       {/* Divider */}
       <View style={styles.divider} />

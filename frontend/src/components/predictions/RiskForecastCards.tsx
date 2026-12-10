@@ -7,7 +7,7 @@ import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
 import type { CompositeRiskForecastResponse } from '@/src/types/api.types';
 import { ScoreBadge } from '@/src/components/ui/ScoreBadge';
-import { getScoreClassification } from '@/src/utils/scoreClassification';
+import { getRiskClassification } from '@/src/utils/scoreClassification';
 
 interface RiskForecastCardsProps {
   forecast?: CompositeRiskForecastResponse | null;
@@ -19,7 +19,7 @@ export function RiskForecastCards({ forecast }: RiskForecastCardsProps) {
   const { workout_skip, budget_overrun, circadian_drift, overall_risk_score } = forecast;
 
   const roundedRisk = Math.round(overall_risk_score);
-  const riskClass = getScoreClassification(roundedRisk);
+  const riskClass = getRiskClassification(roundedRisk);
 
   const workoutProbPct = Math.round(workout_skip.probability * 100);
   const workoutColor =
@@ -62,6 +62,7 @@ export function RiskForecastCards({ forecast }: RiskForecastCardsProps) {
           </Text>
           <ScoreBadge
             score={roundedRisk}
+            classification={riskClass}
             size="xs"
             showScore={false}
             style={{ marginVertical: 2 }}

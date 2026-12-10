@@ -179,7 +179,7 @@ def find_dynamic_correlations(
                     try:
                         fa = float(va)
                         fb = float(vb)
-                        if not (math.isnan(fa) or math.isnan(fb)):
+                        if math.isfinite(fa) and math.isfinite(fb):
                             x_paired.append(fa)
                             y_paired.append(fb)
                     except (ValueError, TypeError):
@@ -207,7 +207,7 @@ def find_dynamic_correlations(
                     try:
                         fa = float(va)
                         fb = float(vb)
-                        if not (math.isnan(fa) or math.isnan(fb)):
+                        if math.isfinite(fa) and math.isfinite(fb):
                             x_paired.append(fa)
                             y_paired.append(fb)
                     except (ValueError, TypeError):

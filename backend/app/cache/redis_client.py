@@ -1,3 +1,4 @@
+import asyncio
 import time
 import json
 import logging
@@ -12,6 +13,17 @@ settings = get_settings()
 _redis_instance: aioredis.Redis | None = None
 _last_failure_time: float = 0.0
 _CIRCUIT_BREAKER_COOLDOWN_SEC: float = 5.0
+_redis_init_locks: dict[int, asyncio.Lock] = {}
+
+
+def _get_init_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    loop_id = id(loop)
+    lock = _redis_init_locks.get(loop_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _redis_init_locks[loop_id] = lock
+    return lock
 
 
 async def get_redis_client() -> aioredis.Redis | None:
@@ -28,30 +40,50 @@ async def get_redis_client() -> aioredis.Redis | None:
     if now - _last_failure_time < _CIRCUIT_BREAKER_COOLDOWN_SEC:
         return None
 
-    try:
-        client = aioredis.Redis.from_url(
-            settings.REDIS_URL,
-            decode_responses=True,
-            socket_connect_timeout=0.5,
-            socket_timeout=1.0,
-            retry_on_timeout=False,
-        )
-        await client.ping()
-        _redis_instance = client
-        _last_failure_time = 0.0
-        return _redis_instance
-    except Exception as e:
-        _last_failure_time = now
-        _redis_instance = None
-        logger.debug("Redis not available (%s); circuit open for %ss", e, _CIRCUIT_BREAKER_COOLDOWN_SEC)
-        return None
+    async with _get_init_lock():
+        if _redis_instance is not None:
+            return _redis_instance
+        now = time.monotonic()
+        if now - _last_failure_time < _CIRCUIT_BREAKER_COOLDOWN_SEC:
+            return None
+
+        client: aioredis.Redis | None = None
+        try:
+            client = aioredis.Redis.from_url(
+                settings.REDIS_URL,
+                decode_responses=True,
+                socket_connect_timeout=0.5,
+                socket_timeout=1.0,
+                retry_on_timeout=False,
+            )
+            await client.ping()
+            _redis_instance = client
+            _last_failure_time = 0.0
+            return _redis_instance
+        except Exception as e:
+            if client is not None:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
+            _last_failure_time = now
+            _redis_instance = None
+            logger.debug("Redis not available (%s); circuit open for %ss", e, _CIRCUIT_BREAKER_COOLDOWN_SEC)
+            return None
 
 
 def mark_redis_failure() -> None:
     """Explicitly trip the circuit breaker on runtime connection drop."""
     global _redis_instance, _last_failure_time
+    old = _redis_instance
     _redis_instance = None
     _last_failure_time = time.monotonic()
+    if old is not None:
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(old.aclose())
+        except Exception:
+            pass
 
 
 async def close_redis_client() -> None:

@@ -8,7 +8,7 @@ and session title auto-generation.
 from __future__ import annotations
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any, Callable, Awaitable
 
 try:
@@ -181,17 +181,19 @@ async def get_user_sessions(
     counts_res = await db.execute(counts_stmt)
     counts_map = dict(counts_res.all())
 
-    # Batch recent message query
-    recent_stmt = (
-        select(ChatMessage.session_id, ChatMessage.content)
+    # Batch recent message query (only latest message per session via window function)
+    rn = func.row_number().over(
+        partition_by=ChatMessage.session_id,
+        order_by=desc(ChatMessage.created_at),
+    ).label("rn")
+    subq = (
+        select(ChatMessage.session_id, ChatMessage.content, rn)
         .where(ChatMessage.session_id.in_(session_ids))
-        .order_by(ChatMessage.session_id, desc(ChatMessage.created_at))
+        .subquery()
     )
+    recent_stmt = select(subq.c.session_id, subq.c.content).where(subq.c.rn == 1)
     recent_res = await db.execute(recent_stmt)
-    last_msg_map: Dict[uuid.UUID, str] = {}
-    for s_id, content in recent_res.all():
-        if s_id not in last_msg_map:
-            last_msg_map[s_id] = content
+    last_msg_map: Dict[uuid.UUID, str] = {s_id: content for s_id, content in recent_res.all()}
 
     results = []
     for s in sessions:
@@ -331,6 +333,21 @@ async def process_user_message(
     if session.title == "New Conversation":
         session.title = generate_session_title(message)
 
+    # Load prior conversation turns (up to 8) before adding the new user message
+    hist_stmt = (
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session.id)
+        .order_by(desc(ChatMessage.created_at))
+        .limit(8)
+    )
+    hist_res = await db.execute(hist_stmt)
+    prior_msgs = list(reversed(hist_res.scalars().all()))
+    conversation_history = [
+        {"sender": m.sender, "content": m.content}
+        for m in prior_msgs
+        if m.content
+    ]
+
     # 1. Save user message
     user_msg_id = uuid.uuid4()
     user_chat_msg = ChatMessage(
@@ -347,6 +364,7 @@ async def process_user_message(
         db=db,
         user_id=user_id,
         user_message=message,
+        conversation_history=conversation_history,
         on_tool_start=on_tool_start,
     )
 
@@ -364,7 +382,7 @@ async def process_user_message(
         cards_json=cards_str,
     )
     db.add(asst_chat_msg)
-    session.updated_at = datetime.now()
+    session.updated_at = datetime.now(timezone.utc)
     await db.commit()
 
     return {
@@ -375,5 +393,5 @@ async def process_user_message(
         "tool_calls": ai_result.get("tool_calls", []),
         "cards": ai_result.get("cards", []),
         "disclaimer": ai_result.get("disclaimer"),
-        "created_at": asst_chat_msg.created_at or datetime.now(),
+        "created_at": asst_chat_msg.created_at or datetime.now(timezone.utc),
     }

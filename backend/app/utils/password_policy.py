@@ -8,7 +8,7 @@ import math
 import re
 
 MIN_PASSWORD_LENGTH = 10
-MAX_PASSWORD_LENGTH = 128
+MAX_PASSWORD_LENGTH = 72
 
 _COMMON_PASSWORDS = frozenset(
     {
@@ -37,8 +37,8 @@ def validate_password_policy(password: str) -> str:
     """
     if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
         raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters.")
-    if len(password) > MAX_PASSWORD_LENGTH:
-        raise ValueError(f"Password must be at most {MAX_PASSWORD_LENGTH} characters.")
+    if len(password) > MAX_PASSWORD_LENGTH or len(password.encode("utf-8")) > 72:
+        raise ValueError(f"Password must be at most {MAX_PASSWORD_LENGTH} bytes.")
     if not any(ch.isdigit() or not ch.isalnum() for ch in password):
         raise ValueError("Password must include at least one digit or symbol.")
     return password

@@ -83,6 +83,11 @@ export async function executeBackgroundSyncPass(deps?: {
   try {
     let syncedAnything = false;
 
+    if (!deps?.syncHealth || !deps?.flushOutbox) {
+      const { hydrateSessionFromStorage } = await import('@/src/api/client');
+      await hydrateSessionFromStorage();
+    }
+
     const syncHealth =
       deps?.syncHealth ??
       (async () => {
