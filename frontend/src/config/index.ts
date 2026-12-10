@@ -47,54 +47,73 @@ export function getExpoDevServerHost(): string | null {
 }
 
 /**
- * Resolves the backend API URL dynamically based on environment.
+ * Normalizes a URL string by trimming whitespace and trailing slashes.
  */
-export function resolveApiUrl(): string {
-  const configured = (process.env.EXPO_PUBLIC_API_URL ?? '').trim();
+function normalizeUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
 
-  // If a production HTTPS URL is explicitly configured, honor it immediately
-  if (configured.startsWith('https://')) {
-    return configured.replace(/\/+$/, '');
-  }
+/**
+ * Returns true if the URL points to an invalid client target like 0.0.0.0.
+ */
+export function isUnroutableBindUrl(url: string): boolean {
+  return /^https?:\/\/0\.0\.0\.0(?::\d+)?(?:\/|$)/i.test(url.trim());
+}
 
+/**
+ * Returns backend API URL candidates in local-first priority order:
+ * 1. Local development / emulator / ADB-reversed URLs
+ * 2. Configured EXPO_PUBLIC_API_URL (e.g. production HTTPS endpoint) as fallback
+ */
+export function getApiUrlCandidates(): string[] {
+  const candidates: string[] = [];
+  const addCandidate = (raw: string | null | undefined) => {
+    if (!raw) return;
+    const normalized = normalizeUrl(raw);
+    if (!normalized || isUnroutableBindUrl(normalized)) return;
+    if (!candidates.includes(normalized)) {
+      candidates.push(normalized);
+    }
+  };
+
+  const configured = normalizeUrl(process.env.EXPO_PUBLIC_API_URL ?? '');
   const os = getPlatformOS();
 
-  // 1. Native Mobile (Expo Go / Physical Device over Wi-Fi / Dev Client):
-  // Dynamically uses the computer's LAN IP where Metro is running.
-  // This automatically tracks changing Wi-Fi IPs without needing to reconfigure .env!
   if (os !== 'web') {
     const devHost = getExpoDevServerHost();
-    if (devHost) {
-      return `http://${devHost}:8000`;
+    if (devHost && !isUnroutableBindUrl(`http://${devHost}:8000`)) {
+      addCandidate(`http://${devHost}:8000`);
     }
   }
 
-  // 2. Explicit non-loopback configured IP (e.g. standalone app or custom IP)
-  const isLoopback =
-    !configured || configured.includes('localhost') || configured.includes('127.0.0.1');
-
-  if (configured && !isLoopback) {
-    return configured.replace(/\/+$/, '');
-  }
-
-  // 3. Web Runtime: mirror browser hostname when accessed across LAN
-  if (os === 'web') {
+  if (os === 'android') {
+    addCandidate('http://10.0.2.2:8000');
+    addCandidate('http://127.0.0.1:8000');
+  } else if (os === 'web') {
     if (typeof window !== 'undefined' && window.location?.hostname) {
       const hostname = window.location.hostname;
-      if (hostname && hostname !== 'localhost' && hostname !== '127.0.0.1') {
-        return `http://${hostname}:8000`;
+      if (hostname && hostname !== 'localhost' && hostname !== '127.0.0.1' && hostname !== '0.0.0.0') {
+        addCandidate(`http://${hostname}:8000`);
       }
     }
-    return configured.replace(/\/+$/, '') || 'http://localhost:8000';
+    addCandidate('http://localhost:8000');
+  } else {
+    addCandidate('http://localhost:8000');
   }
 
-  // 4. Android Emulator fallback (host machine loopback inside emulator)
-  if (os === 'android') {
-    return 'http://10.0.2.2:8000';
+  // Configured URL (e.g. production HTTPS) serves as fallback when local is unavailable
+  if (configured) {
+    addCandidate(configured);
   }
 
-  // 5. iOS Simulator / Default
-  return configured.replace(/\/+$/, '') || 'http://localhost:8000';
+  return candidates;
+}
+
+/**
+ * Resolves the default backend API URL (local-first priority).
+ */
+export function resolveApiUrl(): string {
+  return getApiUrlCandidates()[0] || 'http://localhost:8000';
 }
 
 export function getApiUrl(): string {

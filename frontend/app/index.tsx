@@ -20,7 +20,7 @@ import { authApi, checkBackendHealth, getBaseUrl, setBaseUrl } from '@/src/servi
 import { colors } from '@/src/theme/colors';
 import { spacing } from '@/src/theme/spacing';
 import { radius } from '@/src/theme/radius';
-import { CONFIG } from '@/src/config';
+import { CONFIG, getApiUrlCandidates, isUnroutableBindUrl } from '@/src/config';
 
 const STORAGE_CUSTOM_URL_KEY = '@lifelens_custom_api_url';
 const HAS_SEEN_WELCOME_KEY = '@lifelens_has_seen_welcome';
@@ -42,21 +42,37 @@ export default function RootIndex() {
   const verifyAndProceed = useCallback(async (isRetry = false) => {
     if (isRetry) setRetrying(true);
     try {
-      // 1. Check for stored custom URL override
-      const savedCustomUrl = await AsyncStorage.getItem(STORAGE_CUSTOM_URL_KEY);
-      if (savedCustomUrl && savedCustomUrl.trim()) {
-        setBaseUrl(savedCustomUrl.trim());
+      // 1. Build local-first candidate list (local emulator/LAN first, then saved custom URL if valid, then remote fallback)
+      const savedCustomUrl = (await AsyncStorage.getItem(STORAGE_CUSTOM_URL_KEY))?.trim() ?? '';
+      if (savedCustomUrl && isUnroutableBindUrl(savedCustomUrl)) {
+        await AsyncStorage.removeItem(STORAGE_CUSTOM_URL_KEY);
       }
 
-      // 2. Test backend health
-      let health = await checkBackendHealth();
-      if (!health.ok && savedCustomUrl) {
-        // If stored custom URL is stale/unreachable, fallback to dynamic CONFIG.API_URL
-        setBaseUrl(CONFIG.API_URL);
-        health = await checkBackendHealth();
-        if (health.ok) {
+      const candidates = getApiUrlCandidates();
+      if (savedCustomUrl && !isUnroutableBindUrl(savedCustomUrl) && !candidates.includes(savedCustomUrl)) {
+        candidates.push(savedCustomUrl);
+      }
+
+      // 2. Probe candidates in priority order so local backend wins whenever running
+      let health: Awaited<ReturnType<typeof checkBackendHealth>> = { ok: false };
+      let resolvedUrl: string | null = null;
+      for (const candidate of candidates) {
+        const probeTimeout = candidate.startsWith('http://') ? 1500 : 3000;
+        const result = await checkBackendHealth(candidate, probeTimeout);
+        if (result.ok) {
+          health = result;
+          resolvedUrl = candidate;
+          break;
+        }
+      }
+
+      if (resolvedUrl) {
+        setBaseUrl(resolvedUrl);
+        if (savedCustomUrl && resolvedUrl !== savedCustomUrl) {
           await AsyncStorage.removeItem(STORAGE_CUSTOM_URL_KEY);
         }
+      } else {
+        setBaseUrl(null);
       }
 
       if (!health.ok) {
@@ -129,8 +145,8 @@ export default function RootIndex() {
   const handleResetUrl = async () => {
     try {
       await AsyncStorage.removeItem(STORAGE_CUSTOM_URL_KEY);
+      setBaseUrl(null);
       setUrlInput(CONFIG.API_URL);
-      setBaseUrl(CONFIG.API_URL);
       setUrlModalVisible(false);
       setChecking(true);
       await verifyAndProceed(false);

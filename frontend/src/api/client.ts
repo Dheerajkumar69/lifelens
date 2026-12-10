@@ -106,7 +106,7 @@ export function getBaseUrl(): string {
   return CONFIG.API_URL;
 }
 
-export function setBaseUrl(url: string): void {
+export function setBaseUrl(url: string | null): void {
   setConfigApiUrl(url);
 }
 

@@ -71,7 +71,10 @@ export const emptyDashboardData: DashboardData = {
   latestEntry: null,
 };
 
-export async function checkBackendHealth(): Promise<{
+export async function checkBackendHealth(
+  urlOverride?: string,
+  timeoutMs = 3000
+): Promise<{
   ok: boolean;
   status?: string;
   database?: string;
@@ -79,12 +82,12 @@ export async function checkBackendHealth(): Promise<{
   version?: string;
   error?: string;
 }> {
-  const baseUrl = getBaseUrl();
+  const baseUrl = (urlOverride ?? getBaseUrl()).trim().replace(/\/+$/, '');
   if (!baseUrl) {
     return { ok: false, error: 'BASE_URL is not defined in configuration.' };
   }
   try {
-    const res = await fetchWithTimeout(`${baseUrl}/health`, { method: 'GET' }, 3000);
+    const res = await fetchWithTimeout(`${baseUrl}/health`, { method: 'GET' }, timeoutMs);
     if (!res.ok) {
       return { ok: false, error: `Backend responded with HTTP status ${res.status}` };
     }
